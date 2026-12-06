@@ -20,6 +20,7 @@ export const SCOPES = {
   photo: { limit: 600, windowMs: 10 * 60 * 1000 },     // 公開の写真(参加者一覧用。1ページに複数枚出るため、多めに。キーは推測できない)
   furita: { limit: 30, windowMs: 10 * 60 * 1000 },     // ふりたの事前取得(IPごと。会場のWi-Fiは同じIPになる。コードは推測不能・短時間・回数制限つき)
   stamp: { limit: 120, windowMs: 10 * 60 * 1000 },     // スタンプのタグ読み取り(IPごと。会場のWi-Fiは同じIPになるため、多めにする。署名は総当たり不能)
+  pubcal: { limit: 120, windowMs: 10 * 60 * 1000 },    // 案内サイト用の公開カレンダーAPI(IPごと。読み取りのみ)
 } as const;
 export type Scope = keyof typeof SCOPES;
 
