@@ -39,6 +39,8 @@ const nextConfig: NextConfig = {
       // ふりた: Application Cache(オフライン用)の定義は、専用のContent-Typeで配信し、常に最新を確認させる(iOS 9.3.5向け)
       { source: "/furita/furita.appcache", headers: [{ key: "Content-Type", value: "text/cache-manifest; charset=utf-8" }, { key: "Cache-Control", value: "no-cache" }] },
       { source: "/furita/:path*", headers: [{ key: "Cache-Control", value: "no-cache" }] },
+      // 通知用の Service Worker は、更新がすぐ反映されるよう毎回確認させる
+      { source: "/firebase-messaging-sw.js", headers: [{ key: "Cache-Control", value: "no-cache" }] },
       // 個別管理URLを Referer 経由で外部に漏らさない
       { source: "/events/:id/r/:token", headers: [
         { key: "Referrer-Policy", value: "no-referrer" },

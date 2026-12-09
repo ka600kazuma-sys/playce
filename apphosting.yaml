@@ -32,6 +32,11 @@ env:
   # - variable: AUTO_JOB_SECRET
   #   secret: playce-auto-job-secret
   #   availability: [RUNTIME]
+  # Web Push 通知の VAPID 公開鍵(秘密ではない)は、Firebase コンソールで発行してから、次の3行を有効にする。
+  #   無効の間は、通知の設定欄が「準備中」になるだけで、他の機能には影響しない。
+  # - variable: NEXT_PUBLIC_FIREBASE_VAPID_KEY
+  #   value: <コンソールで発行した公開鍵>
+  #   availability: [BUILD, RUNTIME]
   # X-Forwarded-For のうち信頼するプロキシ段数。App Hosting(Cloud Run)での値は未確認のため、公開前に実測して確定する。
   - variable: TRUSTED_PROXY_HOPS
     value: "1"

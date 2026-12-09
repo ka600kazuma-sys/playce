@@ -18,7 +18,7 @@ before(async () => {
 }, { timeout: 90_000 });
 after(() => { proc?.kill("SIGTERM"); });
 
-const ADMIN_PAGES = ["/admin", "/admin/events", "/admin/events/new", "/admin/events/abc", "/admin/events/abc/reception", "/admin/events/abc/accounting", "/admin/events/abc/print", "/admin/events/abc/delete", "/admin/messages", "/admin/messages/" + "a".repeat(64)];
+const ADMIN_PAGES = ["/admin", "/admin/events", "/admin/events/new", "/admin/events/abc", "/admin/events/abc/reception", "/admin/events/abc/accounting", "/admin/events/abc/print", "/admin/events/abc/delete", "/admin/push", "/admin/messages", "/admin/messages/" + "a".repeat(64)];
 
 test("A1/A5 未ログイン・偽Cookieでは、管理画面をどのURLでもログイン画面へ戻す(フロント経由なしで直接アクセス)", { timeout: 120_000 }, async () => {
   for (const p of ADMIN_PAGES) {
@@ -54,6 +54,15 @@ test("A2/A5 ログインAPI: Originなし・別オリジンは403、間違った
   assert.ok([401, 429, 503].includes(r.status), `status ${r.status}`);
   assert.equal(r.headers.get("set-cookie"), null);
   assert.equal((await post("/api/auth/session", { idToken: "x".repeat(40) }, same)).status, 410);
+});
+
+test("通知の登録・解除API: ヘッダなし/別オリジンは403、同一オリジンでも未ログインは401", { timeout: 60_000 }, async () => {
+  for (const method of ["POST", "DELETE"]) {
+    const call = (headers) => fetch(BASE + "/api/push/subscription", { method, headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ token: "a".repeat(40) }) });
+    assert.equal((await call({})).status, 403);
+    assert.equal((await call({ ...same, "x-requested-with": "playce", origin: "https://evil.example" })).status, 403);
+    assert.equal((await call({ ...same, "x-requested-with": "playce" })).status, 401);
+  }
 });
 
 test("公開画面は未ログインで見られ、管理者向けの項目(主催者メニュー・参加者名簿)を含まない", { timeout: 60_000 }, async () => {
