@@ -1,7 +1,7 @@
 import { qrPath } from "@/lib/domain/qr";
 import { QrFullscreen } from "./QrFullscreen";
 
-// タグのURLのQRコード。NFCが使えない端末向け(スマホのカメラで読むと、タグと同じURLが開く)。印刷しても、画面いっぱいに表示しても使える。
+// 付け忘れ用のQRコード(停止中は表示されない)。印刷しても、画面いっぱいに表示しても使える。
 export function QrCode({ text, label, fullscreenTitle }: { text: string; label: string; fullscreenTitle: string }) {
   let q: { size: number; d: string };
   try { q = qrPath(text); } catch { return <p className="text-xs text-red-700">QRコードを作れませんでした。</p>; }

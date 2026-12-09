@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import {
-  CYCLE, DEFAULT_TIERS, decideTap, discountFor, isStampSport, nextPoints, parseTiers, tagToken, tapWindow, verifyTagToken, visitIndex,
+  CYCLE, DEFAULT_TIERS, decideTap, discountFor, isStampSport, nextPoints, parseTiers, tapWindow, visitIndex,
 } from "../src/lib/domain/stamps.ts";
 
 test("ポイントは1ずつ進み、5の次は1に戻る(0に戻って貯め直し)", () => {
@@ -10,7 +9,7 @@ test("ポイントは1ずつ進み、5の次は1に戻る(0に戻って貯め直
   assert.equal(CYCLE, 5);
 });
 
-test("今日の来場が何ポイント目か: かざす前は次のポイント、かざした後はいまのポイント", () => {
+test("今日の来場が何ポイント目か: 付く前は次のポイント、付いた後はいまのポイント", () => {
   assert.equal(visitIndex(2, false), 3);
   assert.equal(visitIndex(3, true), 3);
   assert.equal(visitIndex(5, false), 1);
@@ -43,7 +42,7 @@ test("対象の競技はバドミントンとバレーボールだけ", () => {
   assert.equal(isStampSport(undefined), false);
 });
 
-test("タグを読める時間: 開始3時間前〜終了から90日後(付け忘れの後づけ)", () => {
+test("付け忘れQRを受け付ける時間: 開始3時間前〜終了から90日後(付け忘れの後づけ)", () => {
   const ev = { startAt: "2026-11-23T10:00:00+09:00", endAt: "2026-11-23T12:00:00+09:00" };
   const at = (s) => new Date(s).getTime();
   assert.equal(tapWindow(ev, at("2026-11-23T06:59:00+09:00")), "early");
@@ -56,7 +55,7 @@ test("タグを読める時間: 開始3時間前〜終了から90日後(付け�
 });
 
 const base = { sportSupported: true, enabled: true, hasConfirmedRegistration: true, window: "open", alreadyTapped: false, points: 2 };
-test("かざした結果の判定: 付与されるのは、すべての条件を満たしたときだけ", () => {
+test("QRを読んだ結果の判定: 付与されるのは、すべての条件を満たしたときだけ", () => {
   assert.deepEqual(decideTap(base), { result: "ok", pointsAfter: 3 });
   assert.deepEqual(decideTap({ ...base, points: 5 }), { result: "ok", pointsAfter: 1 });
   assert.equal(decideTap({ ...base, sportSupported: false }).result, "unsupported");
@@ -75,30 +74,6 @@ test("OFFの人はポイントが貯まらない(さかのぼりもしない)", 
   assert.deepEqual(off, { result: "off", pointsAfter: 4 });
 });
 
-const SECRET = randomBytes(24).toString("hex"); // テスト用の秘密は、実行のたびに作る(固定の文字列を書かない)
-const OTHER = randomBytes(24).toString("hex");
-test("タグのURL: 正しいトークンだけ通る。版・競技・秘密が違うと落ちる(競技ごとに1枚)", () => {
-  const tk = tagToken(SECRET, "badminton", 1);
-  assert.match(tk, /^1\.[A-Za-z0-9_-]{32}$/);
-  assert.equal(verifyTagToken(SECRET, "badminton", 1, tk), true);
-  assert.equal(verifyTagToken(SECRET, "volleyball", 1, tk), false, "別の競技のタグは使えない");
-  assert.equal(verifyTagToken(OTHER, "badminton", 1, tk), false);
-  assert.equal(verifyTagToken(SECRET, "badminton", 2, tk), false, "再発行後は古いURLが使えない");
-  assert.equal(verifyTagToken(SECRET, "badminton", 1, tk.slice(0, -1) + (tk.endsWith("A") ? "B" : "A")), false, "改ざん");
-  assert.equal(verifyTagToken(SECRET, "badminton", 1, "1.short"), false);
-  assert.equal(verifyTagToken(SECRET, "badminton", 1, ""), false);
-  assert.equal(verifyTagToken("short", "badminton", 1, tagToken("short", "badminton", 1)), false, "短すぎる秘密では常に拒否");
-});
-
-test("タグは毎回同じ(同じ競技・同じ版なら、何度作っても同じURL)。再発行すると新しい版だけが使える", () => {
-  assert.equal(tagToken(SECRET, "badminton", 1), tagToken(SECRET, "badminton", 1));
-  const v1 = tagToken(SECRET, "badminton", 1), v2 = tagToken(SECRET, "badminton", 2);
-  assert.notEqual(v1, v2);
-  assert.equal(verifyTagToken(SECRET, "badminton", 2, v2), true);
-  assert.equal(verifyTagToken(SECRET, "badminton", 2, v1), false);
-  assert.notEqual(tagToken(SECRET, "badminton", 1), tagToken(SECRET, "volleyball", 1));
-});
-
 import { buildTicketModel, TAP_NOTICE } from "../src/lib/domain/stampticket.ts";
 import { DEFAULT_LAP_REWARDS } from "../src/lib/domain/stampcard2.ts";
 const T = { sport: "badminton", enabled: true, points: 2, lap: 1, rewards: DEFAULT_LAP_REWARDS, tapped: false, event: { startAt: "2026-11-23T10:00:00+09:00", venue: "播磨町総合体育館" }, feeYen: 500, partySize: 1 };
@@ -110,7 +85,7 @@ test("チケット: 参加費は割り引かない(特典はクーポン)。次�
   assert.deepEqual(m.slots.map((s) => [s.on, s.tier, s.label]), [[true, false, "1pt"], [true, false, "2pt"], [false, true, "100円引"], [false, false, "通常"], [false, true, "200円引"]]);
   assert.equal(m.participant, "たろう");
 });
-test("チケット: 偶数周は特典が変わり(3pt=200円引き・5pt=無料)、色はゴールド。かざした後は次回の案内", () => {
+test("チケット: 偶数周は特典が変わり(3pt=200円引き・5pt=無料)、色はゴールド。付いた後は次回の案内", () => {
   const even = buildTicketModel({ ...T, lap: 2, points: 4 }, "たろう");
   assert.equal(even.nextText, "2周目 ― 5ポイントで参加費1回無料(あと1ポイント)");
   assert.deepEqual(even.slots.map((s) => s.label), ["1pt", "2pt", "3pt", "4pt", "無料"]);
@@ -125,8 +100,8 @@ test("チケット: 参加予定なしのときは、開催情報・料金を出
   assert.equal(none.nextText, "1周目 ― 3ポイントで100円引き(あと1ポイント)", "参加予定がなくても、次の特典は出る");
   assert.equal(buildTicketModel({ ...T, partySize: 3 }, "たろう").participant, "たろう ほか2名");
 });
-test("かざした結果の案内文が、すべての結果に用意されている", () => {
-  for (const k of ["off", "noreg", "already", "early", "late", "unsupported", "invalid", "bad", "retry", "busy"]) assert.ok(TAP_NOTICE[k], k);
+test("開いた結果の案内文が、すべての結果に用意されている", () => {
+  for (const k of ["off", "noreg", "already", "early", "late", "unsupported", "invalid", "bad", "retry", "busy", "retired"]) assert.ok(TAP_NOTICE[k], k);
 });
 
 test("チケット: 会場のリンクを持たせられる。参加予定なしのときは出さない", () => {
@@ -134,4 +109,8 @@ test("チケット: 会場のリンクを持たせられる。参加予定なし
   assert.equal(m.venueHref, "https://maps.app.goo.gl/x");
   assert.equal(buildTicketModel(T, "たろう").venueHref, null);
   assert.equal(buildTicketModel({ ...T, event: null, feeYen: 0 }, "たろう", 0, "https://maps.app.goo.gl/x").venueHref, null);
+});
+
+test("案内文に、会場タグをかざす前提の表現がない", () => {
+  assert.doesNotMatch(Object.values(TAP_NOTICE).join(""), /かざ/);
 });

@@ -38,3 +38,20 @@
 .pt-past { margin-top: 12px; font-size: 13px; color: #5b6680; }
 .pt-past summary { cursor: pointer; }
 .pt-past li { padding: 4px 0; border-top: 1px solid #e3e8f2; }
+/* クーポンのタップ(使用できるものはボタン)と、確認ダイアログ */
+button.pt-coupon { width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+button.pt-coupon:focus-visible { outline: 3px solid #2f6fd0; outline-offset: 2px; }
+.pt-coupon .pt-tap { justify-self: end; font-size: 12px; font-weight: 700; color: #0f3f82; }
+.pt-dialog { margin: auto; width: min(92vw, 360px); border: 0; border-radius: 16px; padding: 20px; background: #fff; color: #1a2a4a; text-align: center; box-shadow: 0 20px 40px rgba(10, 18, 40, .3); }
+.pt-dialog::backdrop { background: rgba(10, 18, 40, .55); }
+.pt-dialog p { margin: 0 0 8px; }
+.pt-dialog .q { font-size: 17px; font-weight: 700; }
+.pt-dialog .s { font-size: 12px; color: #5b6680; }
+.pt-dialog .done { font-family: var(--font-serif); font-size: 22px; font-weight: 700; color: #0b3270; }
+.pt-dialog .err { font-size: 14px; color: #b3261e; }
+.pt-actions { display: grid; gap: 8px; margin-top: 16px; }
+.pt-actions button { padding: 12px; border-radius: 12px; font-size: 16px; font-weight: 700; cursor: pointer; }
+.pt-actions button:disabled { opacity: .6; cursor: default; }
+.pt-primary { border: 1px solid #2f6fd0; background: #2f6fd0; color: #fff; }
+.pt-secondary { border: 1px solid #8d99b3; background: #fff; color: #1a2a4a; }
+

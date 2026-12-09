@@ -33,7 +33,7 @@ export default async function ApplyPage({ params, searchParams }: {
           {err && <p role="alert" className="rounded border border-red-400 p-3 text-sm">{err}</p>}
           <p className="rounded border p-3 text-sm">代表者: <strong>{member.nickname}</strong> さん(ログイン中)<br /><span className="text-xs text-gray-500">ニックネームは、メニューの「アカウント」で変更できます。</span></p>
           <MemberFields initial={[]} />
-          <p className="rounded border p-3 text-sm">参加が確定すると、<strong>代表者のニックネームが、参加者一覧として、誰でも見られる場所に表示されます</strong>(同行者の名前は表示されません。人数だけが含まれます)。表示を望まない場合は、ニックネームに本名を使わないでください。</p>
+          <p className="rounded border p-3 text-sm">参加が確定すると、<strong>代表者のニックネームが、参加者一覧として、誰でも見られる場所に表示されます</strong>。<strong>同行者の名前は、ログイン中のメンバーに、参加者一覧で「{member.nickname}さんの同行者」として表示されます</strong>(誰でも見られる一覧では、同行者は人数だけです)。表示を望まない場合は、本名を使わないでください。</p>
           {applied
             ? <><button type="button" disabled aria-disabled="true" className="w-full cursor-not-allowed rounded bg-gray-400 p-3 font-semibold text-gray-100">{mine!.status === "confirmed" ? "申込済みです" : "キャンセル待ちで申込済みです"}</button>
                 <p className="text-sm"><Link href={`/events/${id}/mine`} className="underline">申込内容を見る・変更する</Link></p></>

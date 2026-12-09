@@ -2,15 +2,15 @@ import Link from "next/link";
 import { getMember } from "@/lib/auth/member";
 import { getTickets } from "@/lib/repo/stamps";
 import { buildTicketModel, TAP_NOTICE } from "@/lib/domain/stampticket";
-import { isStampSport } from "@/lib/domain/stamps";
+import { QR_STAMP_ENABLED, isStampSport } from "@/lib/domain/stamps";
 import { venueLinks } from "@/lib/repo/venues";
 import StampTickets from "./StampTickets";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "スタンプカード | PLAYCE", robots: { index: false, follow: false } };
 
-// メニューの「スタンプカード」。チケットだけを全画面に出す。タグをかざすと、この画面が開いてスタンプが反映される。
-// ?tap=...&sport=... は、かざした結果の「案内」と「ハンコの演出」にだけ使う。ポイントやハンコの有無は、必ずDBの値で決める。
+// メニューの「スタンプカード」。チケットだけを全画面に出す。受付と支払いの確認で付いたスタンプが反映される。
+// ?tap=...&sport=... は、QR・旧タグのURLを開いた結果の「案内」と「ハンコの演出」にだけ使う。ポイントやハンコの有無は、必ずDBの値で決める。
 export default async function StampPage({ searchParams }: { searchParams: Promise<{ tap?: string; sport?: string; n?: string }> }) {
   const member = await getMember();
   if (!member) {
@@ -34,8 +34,8 @@ export default async function StampPage({ searchParams }: { searchParams: Promis
     return buildTicketModel(t, member.nickname, newIndex, t.event ? (links[t.event.venue] ?? null) : null);
   });
   const animateSport = tapKey === "ok" && sport && models.some((m) => m.sport === sport && m.tapped) ? sport : null;
-  // 付け忘れの後づけ・QRで付いたスタンプは、チケットのイベントとは別の回に付くため、ハンコの演出の代わりに案内を出す(個数は表示用)。
+  // 付け忘れ用QRで付いたスタンプは、チケットのイベントとは別の回に付くため、ハンコの演出の代わりに案内を出す(個数は表示用)。
   const n = sp.n === "2" ? 2 : 1;
   const notice = tapKey && tapKey !== "ok" ? { sport, text: TAP_NOTICE[tapKey] } : tapKey === "ok" && !animateSport ? { sport, text: `スタンプを${n}個、付けました` } : null;
-  return <StampTickets models={models} initialSport={sport ?? models[0]?.sport ?? "badminton"} notice={notice} animateSport={animateSport} />;
+  return <StampTickets models={models} initialSport={sport ?? models[0]?.sport ?? "badminton"} notice={notice} animateSport={animateSport} qrScan={QR_STAMP_ENABLED} />;
 }

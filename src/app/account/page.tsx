@@ -62,7 +62,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
       </form>
       <form id="password" action={setPasswordAction} className="space-y-3 rounded-2xl border border-line p-4">
         <h2 className="font-semibold">パスワード{hasPassword ? "を変更" : "を設定"}</h2>
-        <p className="text-xs text-soft">タグ・QRを読み取ると、ホーム画面のアプリではなくSafariが開き、ログインを求められます。そのときに使うパスワードです。{hasPassword ? "設定済みです。" : "はじめに1回、設定してください。"}</p>
+        <p className="text-xs text-soft">受付のQRをスマホのカメラで読み取ると、ホーム画面のアプリではなくSafariが開き、ログインを求められます。そのときに使うパスワードです。{hasPassword ? "設定済みです。" : "はじめに1回、設定してください。"}</p>
         <input type="text" name="username" value={m.nickname} readOnly autoComplete="username" hidden />
         {hasPassword && <label className="block text-sm">いまのパスワード<input type="password" name="current" required maxLength={100} autoComplete="current-password" className={input} /></label>}
         <label className="block text-sm">新しいパスワード(8文字以上。長いほど安全)<input type="password" name="password" required minLength={PW_MIN} maxLength={100} autoComplete="new-password" className={input} /></label>

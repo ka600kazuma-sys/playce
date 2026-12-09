@@ -12,7 +12,7 @@ const enc = encodeURIComponent;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // 初回登録: ニックネーム+パスワード。登録後は、長期のセッションCookieで自動ログインする。
-// パスワードは、Safari(タグ・QRの遷移先)や、サイトデータを消したあとのログイン用。この端末のセッションは、パスワードの版に縛らない(変更しても追い出されない)。
+// パスワードは、Safari(受付QRの遷移先)や、サイトデータを消したあとのログイン用。この端末のセッションは、パスワードの版に縛らない(変更しても追い出されない)。
 export async function signupAction(fd: FormData) {
   const next = safeNext(text(fd, "next"));
   const fail = (m: string): never => redirect(`/signup?err=${enc(m)}&next=${enc(next)}`);

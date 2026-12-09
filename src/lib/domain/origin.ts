@@ -1,4 +1,4 @@
-// 公開用のアドレス(オリジン)を決める(画面に依存しない純粋関数)。タグ・QRのURLを作るときに使う。
+// 公開用のアドレス(オリジン)を決める(画面に依存しない純粋関数)。付け忘れQRのURLを作るときに使う。
 // 本番(Firebase App Hosting)では、アプリは Cloud Run の内部アドレス(*.run.app)で動いており、そこに直接アクセスすると「Forbidden」になる。
 // リクエストの Host は内部アドレスのことがあるため、順に: ①設定(PUBLIC_ORIGIN) ②x-forwarded-host ③host を使い、内部アドレスは使わない。
 const LABEL = "[a-z0-9]([a-z0-9-]*[a-z0-9])?"; // ドメインの1区切り(ハイフンで始まる・終わるものは不可)
@@ -13,7 +13,7 @@ const usable = (h: string, proto: "http" | "https") => {
 };
 
 // allowHeaders: ヘッダー(x-forwarded-host / host)から公開用のアドレスを選んでよいか。本番では false にして、設定(PUBLIC_ORIGIN)だけを使う
-// (プロキシがクライアント由来の x-forwarded-host を残す環境でも、タグ・QRのリンク先が外部サイトにならないように)。開発では true。
+// (プロキシがクライアント由来の x-forwarded-host を残す環境でも、付け忘れQRのリンク先が外部サイトにならないように)。開発では true。
 export function publicOrigin(i: { configured?: string | null; forwardedHost?: string | null; host?: string | null; allowHeaders?: boolean }): string | null {
   const c = (i.configured ?? "").trim();
   if (c) {

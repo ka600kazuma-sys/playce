@@ -25,7 +25,7 @@ export default async function StampSettings({ searchParams }: { searchParams: Pr
   return (
     <main className="mx-auto max-w-md space-y-4 py-4">
       <h1 className="font-serif text-2xl font-bold text-ink">スタンプカード設定</h1>
-      <p className="text-sm text-soft">スタンプカードは、貯めたい人だけが使えます。競技ごとに選べます。</p>
+      <p className="text-sm text-soft">スタンプカードは、最初からONです。使わない競技は、OFFにできます。</p>
       {sp.err && <p role="alert" className="rounded border border-red-400 p-3 text-sm">変更できませんでした。時間をおいて、もう一度お試しください。</p>}
       <section className={card}>
         {STAMP_SPORTS.map((s, i) => (
@@ -34,7 +34,7 @@ export default async function StampSettings({ searchParams }: { searchParams: Pr
             <input type="hidden" name="enabled" value={cards[s].enabled ? "0" : "1"} />
             <div>
               <div className="font-semibold">{STAMP_SPORT_LABEL[s]}</div>
-              <div className="text-xs text-soft">{cards[s].enabled ? `ON ― 現在 ${cards[s].points} / 5 ポイント` : "OFF ― 貯まりません"}</div>
+              <div className="text-xs text-soft">{cards[s].enabled ? `ON ― 現在 ${cards[s].points} / 5 ポイント` : "OFF ― 自動では付きません"}</div>
             </div>
             <button role="switch" aria-checked={cards[s].enabled} aria-label={`${STAMP_SPORT_LABEL[s]}のスタンプカードを使う`}
               className={`relative h-[30px] w-[52px] shrink-0 rounded-full transition ${cards[s].enabled ? "bg-blue" : "bg-[#c9d0df]"}`}>
@@ -46,9 +46,10 @@ export default async function StampSettings({ searchParams }: { searchParams: Pr
       <section className={card}>
         <h2 className="mb-2 font-serif text-base font-bold">ご利用について</h2>
         <ul className="list-disc space-y-1 pl-5 text-sm">
-          <li>ONにする前の出席は、さかのぼって付きません。</li>
-          <li>OFFの間は、ポイントが貯まりません(これまでのポイントは残ります)。</li>
-          <li>ポイントは、支払いのあとに会場のタグをかざすと付きます(1イベント1回)。</li>
+          <li>OFFからONに戻した場合、ONにする6時間より前に終わったイベントの分は、自動では付きません。</li>
+          <li>OFFの間は、自動では付きません(これまでのポイントは残ります)。</li>
+          <li>ポイントは、会場で受付をして参加費の支払いが確認されると、自動で付きます(1イベント1回。参加費が0円の回は、自動では付きません)。</li>
+          <li>付いていないときは、主催者にお知らせください(主催者が付けることがあります)。</li>
           <li>5ポイントの次は0に戻り、1ポイント目から貯め直します。</li>
           <li>メンバーを削除すると、スタンプの記録も削除されます。</li>
         </ul>

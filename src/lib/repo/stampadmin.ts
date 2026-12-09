@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/lib/firebase/admin";
 import { eventSchema } from "@/lib/domain/events";
 import { isStampSport, type StampSport } from "@/lib/domain/stamps";
-import { LAP_SIZE, cardStateOf, parseLapRewards, planAward, revokePoints, stateOf, totalOf, type LapRewards, type Reward, DEFAULT_LAP_REWARDS } from "@/lib/domain/stampcard2";
+import { LAP_SIZE, cardEnabledOf, cardStateOf, newCardFields, parseLapRewards, planAward, revokePoints, stateOf, totalOf, type LapRewards, type Reward, DEFAULT_LAP_REWARDS } from "@/lib/domain/stampcard2";
 import { cardRef, configRef, couponRef, eventRef, policyFromSnap, prepCoupons, rewardsFromSnap, settleVisitStamp, validId, writeCoupons, type CouponPolicy } from "@/lib/repo/stamps";
 
 // 主催者専用(呼び出し側で requireAdmin() を済ませること)。ポイント・クーポンの手動操作。すべて監査用の記録(stampLedger / クーポンの履歴)を残す。
@@ -43,7 +43,7 @@ export async function memberStamp(memberId: string): Promise<MemberStamp | null>
     db().collection("stampLedger").where("memberId", "==", memberId).get(),
   ]);
   const out = {} as MemberStamp["cards"];
-  sports.forEach((s, i) => { const d = cards[i].data(), st = cardStateOf(d); out[s] = { enabled: d?.enabled === true, lap: st.lap, points: st.points, visits: Number.isInteger(d?.visits) ? d!.visits : 0, toNext: st.points < 3 ? 3 - st.points : LAP_SIZE - st.points }; });
+  sports.forEach((s, i) => { const d = cards[i].data(), st = cardStateOf(d); out[s] = { enabled: cardEnabledOf(d), lap: st.lap, points: st.points, visits: Number.isInteger(d?.visits) ? d!.visits : 0, toNext: st.points < 3 ? 3 - st.points : LAP_SIZE - st.points }; });
   return {
     id: memberId, nickname: String(m.data()!.nickname), cards: out,
     coupons: cps.docs.map((d) => couponRow(d.id, d.data())).sort((a, b) => b.issuedAt - a.issuedAt),
@@ -70,7 +70,7 @@ export async function adminAdjustPoints(a: { memberId: string; sport: string; co
       const cps = await prepCoupons(tx, a.memberId, sport, plan.coupons);
       writeCoupons(tx, cfg, { memberId: a.memberId, sport, eventId: null, sourceKey: `adm_${a.opId}`, coupons: cps, now: now2, reason: `管理者付与(${a.reason})` });
       const fields = { lap: plan.after.lap, points: plan.after.points, model: 2, updatedAt: now2 };
-      if (card.exists) tx.update(card.ref, fields); else tx.create(card.ref, { memberId: a.memberId, sport, enabled: false, createdAt: now2, ...fields });
+      if (card.exists) tx.update(card.ref, fields); else tx.create(card.ref, { ...newCardFields(a.memberId, sport, now2), ...fields });
       tx.create(ledgerRef(a.opId), { ...base, kind: "bonus", delta: a.count, totalBefore: totalOf(plan.before), couponIds: cps.map((c) => c.id) });
       return { result: "ok", couponsIssued: cps.length };
     }

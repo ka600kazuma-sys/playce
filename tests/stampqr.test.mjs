@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { qrToken, verifyQrToken, addPoints, isQrCount, tagToken } from "../src/lib/domain/stamps.ts";
+import { qrToken, verifyQrToken, addPoints, isQrCount } from "../src/lib/domain/stamps.ts";
 import { stampPathFromQr } from "../src/lib/domain/stampqr.ts";
 
 const S = "test-secret-0123456789";
@@ -15,7 +15,6 @@ test("付け忘れ用QRの署名: イベント+個数が合うときだけ通る
   assert.equal(verifyQrToken(S, "ev1", 1, t1.slice(1)), false);
   assert.equal(verifyQrToken(S, "ev1", 1, ""), false);
   assert.equal(isQrCount(1) && isQrCount(2) && !isQrCount(0) && !isQrCount(3) && !isQrCount("1"), true);
-  assert.notEqual(t1, tagToken(S, "badminton", 1), "タグの署名とは別物");
 });
 
 test("ポイントを個数ぶん重ねる(5の次は1)", () => {
@@ -25,7 +24,7 @@ test("ポイントを個数ぶん重ねる(5の次は1)", () => {
 
 test("アプリ内カメラ: このサイトのスタンプのURLだけ開く", () => {
   const O = "https://playce.example", tok = "A".repeat(32);
-  assert.equal(stampPathFromQr(`${O}/stamp/t/badminton/1.${tok}`, O), `/stamp/t/badminton/1.${tok}`);
+  assert.equal(stampPathFromQr(`${O}/stamp/t/badminton/1.${tok}`, O), null, "廃止した会場タグのURLは開かない");
   assert.equal(stampPathFromQr(`${O}/stamp/q/ev_1/2/${tok}`, O), `/stamp/q/ev_1/2/${tok}`);
   for (const bad of [`https://evil.example/stamp/q/ev_1/2/${tok}`, `${O}/stamp/q/ev_1/3/${tok}`, `${O}/stamp/q/ev_1/2/${tok}?x=1`, `${O}/stamp/q/ev_1/2/${tok}#a`,
     `${O}/admin`, `${O}/stamp/t/other/1.${tok}`, `https://user:pw@playce.example/stamp/q/ev_1/2/${tok}`, "javascript:alert(1)", "hello", "", `${O}/stamp/q/../admin/2/${tok}`]) assert.equal(stampPathFromQr(bad, O), null, bad);

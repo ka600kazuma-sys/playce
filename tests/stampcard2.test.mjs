@@ -98,3 +98,35 @@ test("ログイン前の保留: 署名・期限つき。改ざん・期限切れ
   assert.equal(parsePending(secret, v.slice(0, -1) + "x", ts + 1000), null);
   assert.equal(parsePending(secret, "garbage", ts), null);
 });
+
+import { cardEnabledOf, newCardFields, enableAction } from "../src/lib/domain/stampcard2.ts";
+test("初期値ON: 保存が無いカードはON。明示的なOFF・enabledの無い保存はOFFのまま", () => {
+  assert.equal(cardEnabledOf(undefined), true);
+  assert.equal(cardEnabledOf({ enabled: true }), true);
+  assert.equal(cardEnabledOf({ enabled: false }), false);
+  assert.equal(cardEnabledOf({}), false);
+  assert.equal(cardEnabledOf({ enabled: "true" }), false);
+});
+test("初めて保存するカードは、ON・enabledAt=作成時刻", () => {
+  assert.deepEqual(newCardFields("m1", "badminton", 123), { memberId: "m1", sport: "badminton", enabled: true, enabledAt: 123, createdAt: 123, updatedAt: 123 });
+});
+test("一括ON移行の判定: 無ければ作成・ONでなければON・ONは触らない(2回目は変更なし)", () => {
+  assert.equal(enableAction(undefined), "create");
+  assert.equal(enableAction({ enabled: false }), "enable");
+  assert.equal(enableAction({}), "enable");
+  assert.equal(enableAction({ enabled: true }), "keep");
+  assert.equal(enableAction(newCardFields("m1", "volleyball", 1)), "keep");
+});
+
+import { couponUsable } from "../src/lib/domain/stampcard2.ts";
+test("クーポンの利用可否: 未使用だけ。期限切れは不可。発行当日(日本時間)は、設定がなければ不可で、翌日0時から使える", () => {
+  const at = (v) => Date.parse(v), c = { status: "active", issuedAt: at("2026-12-09T20:00:00+09:00"), expiresAt: null };
+  assert.equal(couponUsable(c, false, at("2026-12-09T23:59:59+09:00")), "same_day");
+  assert.equal(couponUsable(c, false, at("2026-12-10T00:00:00+09:00")), "ok");
+  assert.equal(couponUsable(c, true, at("2026-12-09T21:00:00+09:00")), "ok", "管理者が当日使用を許可した場合");
+  assert.equal(couponUsable({ ...c, status: "used" }, false, at("2026-12-20T00:00:00+09:00")), "not_active");
+  assert.equal(couponUsable({ ...c, status: "cancelled" }, false, at("2026-12-20T00:00:00+09:00")), "not_active");
+  assert.equal(couponUsable({ ...c, expiresAt: at("2026-12-15T00:00:00+09:00") }, false, at("2026-12-15T00:00:00+09:00")), "ok");
+  assert.equal(couponUsable({ ...c, expiresAt: at("2026-12-15T00:00:00+09:00") }, false, at("2026-12-15T00:00:01+09:00")), "expired");
+});
+

@@ -4,31 +4,30 @@ import { FieldValue } from "firebase-admin/firestore";
 import { db } from "@/lib/firebase/admin";
 import { eventSchema } from "@/lib/domain/events";
 import {
-  DEFAULT_TIERS, STAMP_SPORTS, TAP_AFTER_MS, TAP_LOOKBACK_MS, isQrCount, qrToken, verifyQrToken, decideTap, discountFor, isStampSport, parseTiers, tagToken, tapWindow, verifyTagToken, visitIndex,
+  DEFAULT_TIERS, QR_STAMP_ENABLED, STAMP_SPORTS, TAP_AFTER_MS, isQrCount, qrToken, verifyQrToken, decideTap, isStampSport, parseTiers, tapWindow,
   type AllTiers, type StampSport, type TapResult, type Tiers,
 } from "@/lib/domain/stamps";
-import { DEFAULT_LAP_REWARDS, cardStateOf, parseLapRewards, planAward, totalOf, type CouponPlan, type LapRewards } from "@/lib/domain/stampcard2";
+import { DEFAULT_LAP_REWARDS, cardEnabledOf, cardStateOf, couponUsable, newCardFields, parseLapRewards, planAward, totalOf, type CouponPlan, type LapRewards } from "@/lib/domain/stampcard2";
 import { formSecret } from "@/lib/repo/formtoken";
 import { listPublicEvents } from "@/lib/repo/events";
 
 // スタンプカード。保存先(すべてサーバー(Admin SDK)経由のみ。firestore.rules は全拒否のまま):
 //   stampCards/{メンバーID}_{競技}        … { memberId, sport, enabled, points(0〜5), createdAt, updatedAt, enabledAt? } 本人と主催者だけが読む
-//   events/{イベントID}/stampTaps/{メンバーID} … タグをかざした記録(1イベント1人1件。作成は1回だけ=二重付与の防止)
+//   events/{イベントID}/stampTaps/{メンバーID} … 参加スタンプの記録(1イベント1人1件。作成は1回だけ=二重付与の防止)
 //   stampConfig/default                   … { tiers: 割引額, updatedAt, updatedBy } (+ history サブコレクション)
-//   stampTags/{競技}                      … { version }(タグURLの版。競技ごとに1枚。再発行で+1。history サブコレクションに履歴)
+//   stampTags/{競技}                      … 廃止した会場タグの版。読み書きしない(過去の記録として残す)。stampTaps の via: "tag" も同様。
 // メンバーIDは、必ず呼び出し側がログインのセッションから取り出したものを渡す(画面・リクエストの値は使わない)。
 export const validId = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
 export const cardRef = (memberId: string, sport: StampSport) => db().collection("stampCards").doc(`${memberId}_${sport}`);
 export const eventRef = (eventId: string) => db().collection("events").doc(eventId);
 export const tapRef = (eventId: string, memberId: string) => eventRef(eventId).collection("stampTaps").doc(memberId);
 export const configRef = () => db().collection("stampConfig").doc("default");
-const tagRef = (sport: StampSport) => db().collection("stampTags").doc(sport);
 
 // points は周内(0〜4)、lap は1始まり。旧カード(lapなし)は cardStateOf で読み替える。
 export type Card = { enabled: boolean; points: number; lap: number };
 const cardOf = (d: FirebaseFirestore.DocumentData | undefined): Card => {
   const s = cardStateOf(d);
-  return { enabled: d?.enabled === true, points: s.points, lap: s.lap };
+  return { enabled: cardEnabledOf(d), points: s.points, lap: s.lap };
 };
 
 // ---- 周回の特典(クーポン)。2026-11: 割引は直接値引きをやめ、クーポン発行だけにした(ユーザー決定) ----
@@ -102,13 +101,14 @@ const tiersFromSnap = (snap: FirebaseFirestore.DocumentSnapshot): AllTiers => {
 
 // ---- カード(貯めるかどうか・ポイント) ----
 export async function getCards(memberId: string): Promise<Record<StampSport, Card>> {
-  const out = { badminton: { enabled: false, points: 0, lap: 1 }, volleyball: { enabled: false, points: 0, lap: 1 } } as Record<StampSport, Card>;
+  const out = { badminton: { enabled: true, points: 0, lap: 1 }, volleyball: { enabled: true, points: 0, lap: 1 } } as Record<StampSport, Card>;
   if (!validId(memberId)) return out;
   const snaps = await db().getAll(...STAMP_SPORTS.map((s) => cardRef(memberId, s)));
   STAMP_SPORTS.forEach((s, i) => { out[s] = cardOf(snaps[i].data()); });
   return out;
 }
 
+// 初期値はON(カードの保存がまだ無い人もON扱い)。明示的にOFFにした場合だけ、enabled: false が保存される。
 // ONにする/OFFにする。OFFにしても、これまでのポイントは残す。ONにする前の出席は、さかのぼって付かない。
 export async function setEnabled(memberId: string, sport: StampSport, enabled: boolean): Promise<boolean> {
   if (!validId(memberId) || !isStampSport(sport)) return false;
@@ -124,77 +124,15 @@ export async function setEnabled(memberId: string, sport: StampSport, enabled: b
   });
 }
 
-// ---- タグ(競技ごとに1枚。URLの版と検証) ----
-// タグは、競技ごと(バドミントン用・バレーボール用)に、毎回同じものを使う。かざしたとき、その人が参加確定で申し込んでいる、いま開催中のイベントを探して付与する。
-export async function getTagVersion(sport: string): Promise<number> {
-  if (!isStampSport(sport)) return 1;
-  const v = (await tagRef(sport).get()).data()?.version;
-  return Number.isInteger(v) && v >= 1 ? v : 1;
-}
-export async function currentTagToken(sport: string): Promise<string> {
-  const secret = formSecret();
-  return secret && isStampSport(sport) ? tagToken(secret, sport, await getTagVersion(sport)) : "";
-}
-export async function verifyTag(sport: string, token: string): Promise<boolean> {
-  const secret = formSecret();
-  if (!secret || !isStampSport(sport)) return false;
-  return verifyTagToken(secret, sport, await getTagVersion(sport), token);
-}
-// 再発行(主催者専用。呼び出し側で requireAdmin() を済ませること)。古いURL・タグ・QRは使えなくなる。
-export async function bumpTagVersion(sport: string, by: string): Promise<number | null> {
-  if (!isStampSport(sport)) return null;
-  return db().runTransaction(async (tx) => {
-    const s = await tx.get(tagRef(sport));
-    const cur = Number.isInteger(s.data()?.version) && s.data()!.version >= 1 ? (s.data()!.version as number) : 1;
-    tx.set(tagRef(sport), { version: cur + 1, updatedAt: Date.now(), updatedBy: by });
-    tx.set(tagRef(sport).collection("history").doc(), { at: Date.now(), by, action: "reissue", from: cur, to: cur + 1 });
-    return cur + 1;
-  });
-}
-
-// ---- タグをかざす(ポイントの付与) ----
+// ---- 付け忘れ用QR(現在は停止中: QR_STAMP_ENABLED) ----
+// 会場タグでの付与は廃止した(2026-12-09)。自動付与は受付精算(settleVisitStamp)、手動は stampadmin の adminAdjustPoints。
 export type TapOutcome = { result: TapResult; sport?: StampSport; points?: number; count?: number };
-// 1つのイベントへの付与。token: 競技のタグの署名。付与と同じトランザクションで、現行の版かどうかを確認する(再発行との競合で、古いURLが通らないように)。
-export async function tap(memberId: string, eventId: string, token: string, now = Date.now()): Promise<TapOutcome> {
-  if (!validId(memberId) || !validId(eventId)) return { result: "invalid" };
-  const secret = formSecret();
-  return db().runTransaction(async (tx): Promise<TapOutcome> => {
-    const evSnap = await tx.get(eventRef(eventId));
-    const parsed = eventSchema.safeParse(evSnap.data());
-    if (!parsed.success || parsed.data.status !== "published") return { result: "invalid" };
-    const ev = parsed.data;
-    if (!isStampSport(ev.sport)) return { result: "unsupported" };
-    const [tagSnap, mem, regs, card, done, cfg] = await Promise.all([
-      tx.get(tagRef(ev.sport)),
-      tx.get(db().collection("members").doc(memberId)),
-      tx.get(eventRef(eventId).collection("registrations").where("memberId", "==", memberId)),
-      tx.get(cardRef(memberId, ev.sport)),
-      tx.get(tapRef(eventId, memberId)),
-      tx.get(configRef()),
-    ]);
-    const ver = Number.isInteger(tagSnap.data()?.version) && tagSnap.data()!.version >= 1 ? (tagSnap.data()!.version as number) : 1;
-    if (!secret || !verifyTagToken(secret, ev.sport, ver, token)) return { result: "bad" };
-    if (!mem.exists) return { result: "invalid" };
-    const confirmed = regs.docs.filter((d) => d.data().status === "confirmed").sort((a, b) => (b.data().createdAt ?? 0) - (a.data().createdAt ?? 0))[0];
-    const c = cardOf(card.data());
-    const d = decideTap({
-      sportSupported: true, enabled: c.enabled, hasConfirmedRegistration: !!confirmed, window: tapWindow(ev, now), alreadyTapped: done.exists, points: c.points,
-    });
-    if (d.result !== "ok") return { result: d.result, sport: ev.sport, points: c.points };
-    const sourceKey = `visit_${eventId}_${memberId}`, earned = ev.stampMultiplier;
-    const plan = planAward(card.data(), earned, sourceKey, rewardsFromSnap(cfg));
-    const cps = await prepCoupons(tx, memberId, ev.sport, plan.coupons);
-    tx.create(tapRef(eventId, memberId), { memberId, eventId, sport: ev.sport, regId: confirmed.id, at: now, via: "tag", earned, totalBefore: totalOf(plan.before), pointsAfter: plan.after.points, lapAfter: plan.after.lap });
-    tx.update(cardRef(memberId, ev.sport), { lap: plan.after.lap, points: plan.after.points, model: 2, visits: FieldValue.increment(1), lastTapAt: now, updatedAt: now });
-    writeCoupons(tx, cfg, { memberId, sport: ev.sport, eventId, sourceKey, coupons: cps, now, reason: "参加スタンプ" });
-    return { result: "ok", sport: ev.sport, points: plan.after.points, count: earned };
-  });
-}
 
-// 付け忘れ用のQR(1個・2個)。主催者が会場で見せたQRを読んだ人に、そのイベントのスタンプを付ける(1イベント1回。NFCで付いていたら「取得済み」)。
+// 付け忘れ用のQR(1個・2個)。主催者が会場で見せたQRを読んだ人に、そのイベントのスタンプを付ける(1イベント1回。受付などで付いていたら「取得済み」)。
 // アプリをまだ使っていない人にも付けられるよう、申込の有無は問わない(読み取り前に、ログイン・新規登録が必要)。QRを読む操作を、その競技のスタンプカードをONにする意思とみなし、OFFならONにする。
-// 時間の範囲は、タグと同じ(開始の3時間前〜終了から90日)。署名は「イベント+個数」。
+// 時間の範囲は、開始の3時間前〜終了から90日。署名は「イベント+個数」。
 export async function tapQr(memberId: string, eventId: string, count: number, token: string, now = Date.now()): Promise<TapOutcome> {
+  if (!QR_STAMP_ENABLED) return { result: "retired" };
   if (!validId(memberId) || !validId(eventId) || !isQrCount(count)) return { result: "invalid" };
   const secret = formSecret();
   if (!secret || !verifyQrToken(secret, eventId, count, token)) return { result: "bad" };
@@ -222,45 +160,10 @@ export async function tapQr(memberId: string, eventId: string, count: number, to
     tx.create(tapRef(eventId, memberId), { memberId, eventId, sport: ev.sport, regId: confirmed?.id ?? null, at: now, totalBefore: totalOf(plan.before), pointsAfter: plan.after.points, lapAfter: plan.after.lap, count, earned, via: "qr" });
     const fields = { lap: plan.after.lap, points: plan.after.points, model: 2, visits: FieldValue.increment(1), lastTapAt: now, updatedAt: now };
     if (card.exists) tx.update(cardRef(memberId, ev.sport), { ...fields, ...(c.enabled ? {} : { enabled: true, enabledAt: now }) });
-    else tx.create(cardRef(memberId, ev.sport), { memberId, sport: ev.sport, enabled: true, enabledAt: now, ...fields, createdAt: now });
+    else tx.create(cardRef(memberId, ev.sport), { ...newCardFields(memberId, ev.sport, now), ...fields });
     writeCoupons(tx, cfg, { memberId, sport: ev.sport, eventId, sourceKey, coupons: cps, now, reason: "参加スタンプ(付け忘れQR)" });
     return { result: "ok", sport: ev.sport, points: plan.after.points, count: earned };
   });
-}
-
-// 競技のタグをかざしたとき: その人が参加確定で申し込んでいる、いま開催中(タグを読める時間内)のイベントを探して付与する。
-// 開催中のイベントがなければ、まだ先(early)・終わった(late)・申込なし(noreg)を返す。同じ日に複数あるときは、開始の早い順に、まだ付いていないものへ付ける。
-const DAY = 864e5;
-export async function tapBySport(memberId: string, sport: string, token: string, now = Date.now()): Promise<TapOutcome> {
-  if (!validId(memberId) || !isStampSport(sport)) return { result: "invalid" };
-  if (!(await verifyTag(sport, token))) return { result: "bad", sport };
-  // 調べるのは、開始が14日先まで・終了から90日前まで(付け忘れの後づけ)のイベント。
-  // 問い合わせの数を抑えるため、いまに近い順に80件まで(開催中のものは、いまにいちばん近いので、落ちない)。
-  const events = (await listPublicEvents()).filter((e) => e.sport === sport && e.status === "published"
-    && new Date(e.startAt).getTime() <= now + 14 * DAY && new Date(e.endAt).getTime() + TAP_LOOKBACK_MS >= now)
-    .sort((a, b) => Math.abs(new Date(a.startAt).getTime() - now) - Math.abs(new Date(b.startAt).getTime() - now)).slice(0, 80);
-  // 申込の読み取りに失敗したら、付与先を決められないので、そのまま失敗させる(別のイベントへ付けない)。
-  const registered = (await Promise.all(events.map(async (e) => {
-    const snap = await eventRef(e.id).collection("registrations").where("memberId", "==", memberId).get();
-    return snap.docs.some((d) => d.data().status === "confirmed") ? e : null;
-  }))).filter((e): e is NonNullable<typeof e> => e !== null);
-  // 付ける順: 開催中(終了6時間以内・開始3時間前から)を開始の早い順に、そのあと、過去のイベントを新しい順に(付け忘れの後づけ)。
-  const isCurrent = (e: { endAt: string }) => new Date(e.endAt).getTime() + TAP_AFTER_MS >= now;
-  const open = registered.filter((e) => tapWindow(e, now) === "open").sort((a, b) => {
-    const ca = isCurrent(a), cb = isCurrent(b);
-    if (ca !== cb) return ca ? -1 : 1;
-    return ca ? a.startAt.localeCompare(b.startAt) : b.startAt.localeCompare(a.startAt);
-  });
-  let last: TapOutcome | null = null;
-  for (const e of open) {
-    const r = await tap(memberId, e.id, token, now);
-    if (r.result !== "already") return r;
-    last = r;
-  }
-  if (last) return last; // 開催中のイベントは、すべて取得済み
-  if (registered.some((e) => tapWindow(e, now) === "early")) return { result: "early", sport };
-  if (registered.some((e) => tapWindow(e, now) === "late")) return { result: "late", sport };
-  return { result: "noreg", sport };
 }
 
 // ---- チケットの表示用データ(本人の分だけ) ----
@@ -268,7 +171,7 @@ export type TicketView = {
   sport: StampSport; enabled: boolean; points: number; lap: number; rewards: LapRewards;
   event: { id: string; title: string; startAt: string; endAt: string; venue: string } | null;
   feeYen: number; partySize: number; tapped: boolean;
-  // feeYen は参加費(申込時の料金)。tapPoints は、このイベントでかざしたときの周内ポイント。
+  // feeYen は参加費(申込時の料金)。tapPoints は、このイベントで付いたときの周内ポイント。
   tapPoints: number | null;
 };
 export async function getTickets(memberId: string, now = Date.now()): Promise<TicketView[]> {
@@ -290,7 +193,8 @@ export async function getTickets(memberId: string, now = Date.now()): Promise<Ti
     const tapDoc = (await tapRef(e.id, memberId).get()).data();
     return {
       ...base, event: { id: e.id, title: e.title, startAt: e.startAt, endAt: e.endAt, venue: e.venue },
-      feeYen: d.feeYen as number, // 実際の請求額(クーポン適用後は、引かれた額) partySize: d.partySize as number, tapped: !!tapDoc,
+      feeYen: d.feeYen as number, // 実際の請求額(クーポン適用後は、引かれた額)
+      partySize: d.partySize as number, tapped: !!tapDoc,
       tapPoints: Number.isInteger(tapDoc?.pointsAfter) ? (tapDoc!.pointsAfter as number) : null,
     };
   }));
@@ -306,16 +210,8 @@ export async function adminStampEvents(now = Date.now()): Promise<AdminStampEven
   }));
 }
 export type AdminQr = { eventId: string; count: 1 | 2; token: string };
-export const adminQrTokens = (eventId: string): { 1: string; 2: string } | null => { const s = formSecret(); return s ? { 1: qrToken(s, eventId, 1), 2: qrToken(s, eventId, 2) } : null; };
-export type AdminStampTag = { sport: StampSport; version: number; token: string };
-export async function adminStampTags(): Promise<AdminStampTag[]> {
-  const secret = formSecret();
-  return Promise.all(STAMP_SPORTS.map(async (sport) => {
-    const version = await getTagVersion(sport);
-    return { sport, version, token: secret ? tagToken(secret, sport, version) : "" };
-  }));
-}
-
+// 停止中は null(管理画面にQRを出さない)。
+export const adminQrTokens = (eventId: string): { 1: string; 2: string } | null => { const s = QR_STAMP_ENABLED ? formSecret() : ""; return s ? { 1: qrToken(s, eventId, 1), 2: qrToken(s, eventId, 2) } : null; };
 export type DiscountInfo = { enabled: boolean; points: number; tapped: boolean; index: number; discountYen: number; applied: number | null };
 // 受付画面用: このイベントの、メンバーに紐づく参加確定の申込ごとの、スタンプ割引の状況。
 export async function stampDiscounts(_eventId: string): Promise<Record<string, DiscountInfo>> {
@@ -330,7 +226,7 @@ export async function applyStampDiscount(_eventId: string, _regId: string, _by: 
 
 // ---- 受付+支払い確認 → スタンプ確定(受付QR方式) ----
 // 条件: 参加確定の申込・受付済み(checkedIn)・支払い確認済み(入金額が参加費に達している)・カードON。順序は問わない(受付が先でも支払いが先でも、後から揃った時点で付く)。
-// 付与は、旧方式と同じ events/{id}/stampTaps/{memberId} を作るため、NFC/QRで付いた人には重ねて付かない(併存)。
+// 付与は events/{id}/stampTaps/{memberId} を作るため、廃止した会場タグ・QRで過去に付いた回には重ねて付かない。
 // 参加費0円(無料券など)は、ポイントを付けるかが未確定のため付けない("hold")。何度呼んでも二重に付かない(冪等)。
 export type SettleResult = "awarded" | "already" | "waiting" | "hold" | "off" | "skip";
 export async function settleVisitStamp(eventId: string, regId: string, now = Date.now()): Promise<SettleResult> {
@@ -342,20 +238,24 @@ export async function settleVisitStamp(eventId: string, regId: string, now = Dat
     const r = regSnap.data();
     if (!parsed.success || !isStampSport(parsed.data.sport) || !r || r.status !== "confirmed" || typeof r.memberId !== "string" || !validId(r.memberId)) return "skip";
     const ev = parsed.data, memberId = r.memberId as string, sport = ev.sport as StampSport;
-    const [card, done] = await Promise.all([tx.get(cardRef(memberId, sport)), tx.get(tapRef(eventId, memberId))]);
+    const [card, done, mem] = await Promise.all([tx.get(cardRef(memberId, sport)), tx.get(tapRef(eventId, memberId)), tx.get(db().collection("members").doc(memberId))]);
     if (done.exists) return "already";
+    if (!mem.exists) return "skip"; // 削除されたメンバーのカードを作り直さない
     const due = (r.feeYen as number) * (r.partySize as number);
     if (!(due > 0)) return "hold";
     if (r.checkedIn !== true || (r.paidYen ?? 0) < due) return "waiting";
-    if (card.data()?.enabled !== true) return "off";
+    if (!cardEnabledOf(card.data())) return "off";
     // カードをONにする前の参加には、さかのぼって付けない(再確定でも同じ)。ONにした時刻が、イベント終了(+6時間)より後なら対象外。
-    const enabledAt = card.data()?.enabledAt;
+    // カードの保存がまだ無い人は、いま作成する扱い(enabledAt = いま)。終了+6時間を過ぎたイベントには付けず、カードも作らない。
+    const enabledAt = card.exists ? card.data()?.enabledAt : now;
     if (Number.isInteger(enabledAt) && enabledAt > new Date(ev.endAt).getTime() + TAP_AFTER_MS) return "off";
     const sourceKey = `visit_${eventId}_${memberId}`, earned = ev.stampMultiplier;
     const plan = planAward(card.data(), earned, sourceKey, rewardsFromSnap(cfg));
     const cps = await prepCoupons(tx, memberId, sport, plan.coupons);
     tx.create(tapRef(eventId, memberId), { memberId, eventId, sport, regId, at: now, via: "reception", earned, totalBefore: totalOf(plan.before), pointsAfter: plan.after.points, lapAfter: plan.after.lap });
-    tx.update(cardRef(memberId, sport), { lap: plan.after.lap, points: plan.after.points, model: 2, visits: FieldValue.increment(1), lastTapAt: now, updatedAt: now });
+    const fields = { lap: plan.after.lap, points: plan.after.points, model: 2, visits: FieldValue.increment(1), lastTapAt: now, updatedAt: now };
+    if (card.exists) tx.update(cardRef(memberId, sport), fields);
+    else tx.create(cardRef(memberId, sport), { ...newCardFields(memberId, sport, now), ...fields });
     writeCoupons(tx, cfg, { memberId, sport, eventId, sourceKey, coupons: cps, now, reason: "参加スタンプ" });
     return "awarded";
   });
@@ -391,6 +291,26 @@ export async function getMyPoints(memberId: string): Promise<MyPoints | null> {
     return { id: d.id, sport: x.sport, kind: x.kind === "free" ? "free" : "discount", yen: x.yen ?? 0, lap: x.lap ?? 0, threshold: x.threshold ?? 0, issuedAt: x.issuedAt ?? 0, status: x.status === "used" || x.status === "cancelled" ? x.status : "active", usedAt: x.usedAt ?? null, expiresAt: x.expiresAt ?? null, reason: x.reason ?? "" };
   }).filter((c) => isStampSport(c.sport)).sort((a, b) => b.issuedAt - a.issuedAt);
   return { cards, rewards, coupons, sameDay: policyFromSnap(cfg).sameDay };
+}
+
+// ---- 本人がアプリでクーポンを使う(支払いのときに、主催者の目の前で「使用」を押す。受付の料金には連携しない=確定した設計) ----
+// 会員IDは、必ずログインのセッションから渡す。active のときだけ used にする(同じトランザクション)ので、二重に使えない。
+// 他人のクーポンは「存在しない」と同じ扱い。記録は、主催者の受付で使う場合と同じ stampLedger/cu_{クーポンID}。
+export type ConsumeResult =
+  | { result: "ok"; kind: "discount" | "free"; yen: number; usedAt: number }
+  | { result: "not_found" | "not_active" | "expired" | "same_day" };
+export async function consumeOwnCoupon(memberId: string, couponId: string, now = Date.now()): Promise<ConsumeResult> {
+  if (!validId(memberId) || !validId(couponId)) return { result: "not_found" };
+  return db().runTransaction(async (tx): Promise<ConsumeResult> => {
+    const [cp, cfg] = await Promise.all([tx.get(couponRef(couponId)), tx.get(configRef())]);
+    const c = cp.data();
+    if (!c || c.memberId !== memberId) return { result: "not_found" };
+    const usable = couponUsable(c, policyFromSnap(cfg).sameDay, now);
+    if (usable !== "ok") return { result: usable };
+    tx.update(cp.ref, { status: "used", usedAt: now, usedEventId: null, usedBy: "self" });
+    tx.set(db().collection("stampLedger").doc(`cu_${couponId}`), { memberId, sport: c.sport, kind: "coupon_use", delta: 0, reason: "クーポン使用", note: "本人がアプリで使用", by: "本人", at: now, couponId, eventId: null });
+    return { result: "ok", kind: c.kind === "free" ? "free" : "discount", yen: c.yen ?? 0, usedAt: now };
+  });
 }
 
 export async function getRewards(): Promise<LapRewards> {

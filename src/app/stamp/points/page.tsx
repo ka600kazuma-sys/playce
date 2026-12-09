@@ -3,9 +3,10 @@ import { redirect } from "next/navigation";
 import { getMember } from "@/lib/auth/member";
 import { getMyPoints, type MyCoupon } from "@/lib/repo/stamps";
 import { STAMP_SPORTS, STAMP_SPORT_LABEL, CYCLE } from "@/lib/domain/stamps";
-import { lapParity, pointsToNextReward } from "@/lib/domain/stampcard2";
+import { couponUsable, lapParity, pointsToNextReward } from "@/lib/domain/stampcard2";
 import { rewardShort, rewardText } from "@/lib/domain/stampticket";
 import { dateText } from "@/lib/format";
+import CouponList from "./CouponList";
 import "../stamp.css";
 import "./points.css";
 
@@ -20,11 +21,11 @@ export default async function PointsPage() {
   if (!member) redirect("/login?next=%2Fstamp%2Fpoints");
   const my = await getMyPoints(member.id).catch(() => null);
   if (!my) return <main className="p-4 text-center text-sm">読み込めませんでした。時間をおいて、もう一度お試しください。</main>;
-  const now = Date.now(), jstDay = (ms: number) => Math.floor((ms + 9 * 3600e3) / 864e5);
+  const now = Date.now();
   const expired = (c: MyCoupon) => c.status === "active" && c.expiresAt !== null && c.expiresAt < now;
   const active = my.coupons.filter((c) => c.status === "active" && !expired(c));
   const past = my.coupons.filter((c) => c.status !== "active" || expired(c));
-  const laterOnly = (c: MyCoupon) => !my.sameDay && jstDay(c.issuedAt) === jstDay(now); // 発行された日には使えない設定のとき
+  const laterOnly = (c: MyCoupon) => couponUsable(c, my.sameDay, now) === "same_day"; // 発行された日には使えない設定のとき
   return (
     <main className="pt-page">
       <div className="pt-top"><h1>ポイント・クーポン</h1><Link href="/stamp" className="pt-link">スタンプカードへ</Link></div>
@@ -54,12 +55,12 @@ export default async function PointsPage() {
       <section className="pt-coupons" aria-label="クーポン">
         <h2>クーポン</h2>
         {active.length === 0 && <p className="pt-empty">使えるクーポンはありません。3ポイント・5ポイントに届くと、特典のクーポンが届きます。</p>}
-        <ul>{active.map((c) => (
-          <li key={c.id} className={`pt-coupon ${c.kind}`}>
-            <b>{couponName(c)}</b><span>{STAMP_SPORT_LABEL[c.sport]} ・ {c.lap > 0 ? `${c.lap}周目 ${c.threshold}ポイント到達` : "主催者から"}</span>
-            <small>{c.expiresAt ? `有効期限 ${dateText(new Date(c.expiresAt).toISOString())}` : "有効期限なし"}{laterOnly(c) ? " ・ 発行された日は使えません。次回の参加から使えます" : ""}</small>
-          </li>))}</ul>
-        <p className="pt-hint">使うときは、受付で主催者に「クーポンを使う」とお伝えください。参加費から引かれます(1回の参加で1枚)。発行された日は使えない場合があります。</p>
+        <CouponList coupons={active.map((c) => ({
+          id: c.id, kind: c.kind, name: couponName(c), usable: !laterOnly(c),
+          detail: `${STAMP_SPORT_LABEL[c.sport]} ・ ${c.lap > 0 ? `${c.lap}周目 ${c.threshold}ポイント到達` : "主催者から"}`,
+          note: `${c.expiresAt ? `有効期限 ${dateText(new Date(c.expiresAt).toISOString())}` : "有効期限なし"}${laterOnly(c) ? " ・ 発行された日は使えません。次回の参加から使えます" : ""}`,
+        }))} />
+        <p className="pt-hint">使うときは、支払いのときに、受付の主催者の目の前でクーポンをタップして「使用」を押してください(1回の参加で1枚)。使用すると元に戻せません。発行された日は使えない場合があります。</p>
         {past.length > 0 && (
           <details className="pt-past"><summary>使用済み・取り消し・期限切れ({past.length})</summary>
             <ul>{past.map((c) => <li key={c.id}>{couponName(c)} ・ {STAMP_SPORT_LABEL[c.sport]} ・ {c.status === "used" ? `使用済み${c.usedAt ? `(${dateText(new Date(c.usedAt).toISOString())})` : ""}` : c.status === "cancelled" ? "取り消し済み" : "期限切れ"}</li>)}</ul>

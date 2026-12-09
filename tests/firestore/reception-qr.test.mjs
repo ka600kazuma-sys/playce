@@ -1,4 +1,4 @@
-// 受付QR+支払い確認でのスタンプ確定・当日参加・承認待ち・併存(NFCとの二重付与なし)・倍率・クーポン・JST期限。
+// 受付QR+支払い確認でのスタンプ確定・当日参加・承認待ち・二重付与なし・倍率・クーポン・JST期限。
 // 実Firestoreで確認する(npm run test:firestore)。テスト用のデータは zz_test_ で始め、終わりに削除する。
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -46,7 +46,7 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
   const tapDoc = async (e, m) => (await db().collection("events").doc(e).collection("stampTaps").doc(m.id).get());
   const T = { timeout: 120_000 };
 
-  test("事前予約者: 受付→(未払い)スタンプなし→支払い確認で付く。再読み取り・支払いの再送・NFCでも二重にならない", T, async () => {
+  test("事前予約者: 受付→(未払い)スタンプなし→支払い確認で付く。再読み取り・支払いの再送でも二重にならない", T, async () => {
     const a = await mkMember("A"); assert.equal(await S.setEnabled(a.id, "badminton", true), true);
     const e = await applied(a);
     const tok = tokenAt(e, NOW);
@@ -59,7 +59,6 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     const t = await tapDoc(e, a); assert.equal(t.exists, true); assert.equal(t.data().via, "reception");
     const c = (await S.getCards(a.id)).badminton; assert.deepEqual([c.lap, c.points], [1, 1]);
     assert.equal(await S.settleVisitStamp(e, r.id), "already");
-    const { currentTagToken } = S; assert.equal((await S.tap(a.id, e, await currentTagToken("badminton"))).result, "already", "NFCと併存しても二重付与なし");
     assert.equal((await S.getCards(a.id)).badminton.points, 1);
   });
 
@@ -70,7 +69,7 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     assert.equal((await tapDoc(e, b)).exists, false);
     assert.equal((await Q.scanReception(b.id, e, tokenAt(e, NOW))).result, "checked_in");
     assert.equal((await tapDoc(e, b)).exists, true);
-    const off = await mkMember("OFF"); const e2 = await applied(off); const r2 = (await reg(e2, off))[0];
+    const off = await mkMember("OFF"); await S.setEnabled(off.id, "badminton", false); const e2 = await applied(off); const r2 = (await reg(e2, off))[0];
     await Rc.setCheckedIn(e2, r2.id, true, "t"); await Rc.recordPayment(e2, `pay${rnd()}`, [{ regId: r2.id, amountYen: 500 }], "t");
     assert.equal((await tapDoc(e2, off)).exists, false, "OFFのカードには付けない");
   });
@@ -163,7 +162,7 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
   });
 
   test("カードをONにする前の参加には、あとから受付画面を開いても付けない。取消済みの固定ID申込があっても承認で受付済みが作られる", T, async () => {
-    const a = await mkMember("BF"); const e = await applied(a); const r = (await reg(e, a))[0];
+    const a = await mkMember("BF"); await S.setEnabled(a.id, "badminton", false); const e = await applied(a); const r = (await reg(e, a))[0];
     await Rc.setCheckedIn(e, r.id, true, "t"); await Rc.recordPayment(e, `pay${rnd()}`, [{ regId: r.id, amountYen: 500 }], "t");
     await db().collection("events").doc(e).update({ startAt: iso(NOW - 30 * H), endAt: iso(NOW - 28 * H) }); // 過去のイベントにする
     await S.setEnabled(a.id, "badminton", true); // 参加のあとにONにした

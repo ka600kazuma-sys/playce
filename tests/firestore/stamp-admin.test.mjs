@@ -113,6 +113,21 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     assert.equal(await A.redeemCoupon(e, r2, c2.id, "t"), "expired");
   });
 
+  test("クーポンの本人使用: 発行当日は不可・他人は不可・同時に何回押しても1回だけ・使用後は受付でも使えない", T, async () => {
+    const m = await mkMember("SU"), other = await mkMember("SO");
+    await adj(m, 3); // 3ptのクーポン1枚(今日発行)
+    const id = (await coupons(m))[0].id;
+    const tomorrow = Date.now() + 864e5;
+    assert.equal((await S.consumeOwnCoupon(m.id, id)).result, "same_day");
+    assert.equal((await S.consumeOwnCoupon(other.id, id, tomorrow)).result, "not_found");
+    const rs = await Promise.all([1, 2, 3, 4].map(() => S.consumeOwnCoupon(m.id, id, tomorrow)));
+    assert.equal(rs.filter((r) => r.result === "ok").length, 1, JSON.stringify(rs));
+    assert.equal(rs.filter((r) => r.result === "not_active").length, 3);
+    const c = (await coupons(m))[0];
+    assert.deepEqual([c.status, c.usedBy, c.usedEventId], ["used", "self", null]);
+    assert.equal((await A.usableCoupons("zz_test_any", m.id, tomorrow)).length, 0);
+  });
+
   test("特典内容の設定: 不正は拒否・正しい値は保存され履歴が残る・当日使用の切り替えが効く", T, async () => {
     const cur = await A.getStampSettings();
     assert.equal(await A.setStampSettings({ rewards: { odd: {} }, sameDay: false, expiryDays: null }, "t"), "invalid");

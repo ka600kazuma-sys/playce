@@ -21,7 +21,7 @@ const urls = [
   `http://127.0.0.1:3000/stamp/t/e/1.${mac}`,
   "https://example.com/日本語",
 ];
-test("QR: タグのURLを描いて読み戻すと、元のURLと完全に一致する", () => {
+test("QR: 長いURLを描いて読み戻すと、元のURLと完全に一致する", () => {
   for (const u of urls) assert.equal(decode(u), u, u);
 });
 test("QR: 別のURLは別のQRになり、読み戻しも混ざらない", () => {

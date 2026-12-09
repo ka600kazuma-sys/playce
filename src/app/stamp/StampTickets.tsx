@@ -61,14 +61,14 @@ function Ticket({ m, notice, animate }: { m: TicketModel; notice: Notice | null;
 }
 
 // チケットだけを全画面に表示する。バドミントンとバレーボールは左右にスワイプして切り替える。
-export default function StampTickets({ models, initialSport, notice, animateSport }: { models: TicketModel[]; initialSport: string; notice: Notice | null; animateSport: string | null }) {
+export default function StampTickets({ models, initialSport, notice, animateSport, qrScan }: { models: TicketModel[]; initialSport: string; notice: Notice | null; animateSport: string | null; qrScan: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [idx, setIdx] = useState(Math.max(0, models.findIndex((m) => m.sport === initialSport)));
   const [note, setNote] = useState<Notice | null>(notice);
 
   useEffect(() => {
     const el = ref.current; if (!el) return;
-    el.scrollLeft = el.clientWidth * idx; // 最初に見せる競技(かざした競技)へ
+    el.scrollLeft = el.clientWidth * idx; // 最初に見せる競技(付いた競技)へ
     // 再読み込みでハンコの演出がもう一度流れないよう、結果の印を、アドレスから外す。
     if (location.search) history.replaceState(null, "", location.pathname);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -87,7 +87,7 @@ export default function StampTickets({ models, initialSport, notice, animateSpor
         ))}
       </div>
       <div className="st-pointslink"><Link href="/stamp/points">ポイント・クーポンを見る</Link></div>
-      <QrScanner />
+      {qrScan && <QrScanner />}
       <div className="st-dots" aria-hidden="true">{models.map((m, i) => <i key={m.sport} className={i === idx ? "on" : ""} />)}</div>
     </div>
   );

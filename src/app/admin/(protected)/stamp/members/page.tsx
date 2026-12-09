@@ -24,7 +24,7 @@ export default async function AdminStampMembers({ searchParams }: { searchParams
     <main className="space-y-4">
       <Link href="/admin/stamp" className="text-sm">← スタンプカード</Link>
       <h1 className="text-xl font-bold">会員のスタンプ操作</h1>
-      <p className="text-sm text-gray-600">参加登録やQRの読み取りがなくても、任意の会員にポイントを付与・取り消しできます。すべて理由つきで記録され、通常の参加ポイントとは区別されます。</p>
+      <p className="text-sm text-gray-600">参加登録や受付がなくても、任意の会員にポイントを付与・取り消しできます。すべて理由つきで記録され、通常の参加ポイントとは区別されます。</p>
       {sp.ok && <p className="rounded border p-3 text-sm">{sp.ok}</p>}
       {sp.err && <p role="alert" className="rounded border border-red-400 p-3 text-sm">{sp.err}</p>}
       <form className="flex gap-2"><input name="q" defaultValue={q} placeholder="ニックネームで検索" className="w-full rounded border p-3" autoComplete="off" /><button className="rounded border px-4">検索</button></form>
@@ -88,7 +88,7 @@ export default async function AdminStampMembers({ searchParams }: { searchParams
             <ul className="space-y-2">{info.coupons.map((c) => (
               <li key={c.id} className="rounded border p-2">
                 <div><b>{c.kind === "free" ? "参加費無料" : `${yen(c.yen)}引き`}</b> ・ {STAMP_SPORT_LABEL[c.sport as keyof typeof STAMP_SPORT_LABEL] ?? c.sport} ・ {c.status === "active" ? "未使用" : c.status === "used" ? "使用済み" : "取り消し済み"}</div>
-                <div className="text-xs text-gray-600">{c.reason} ・ 発行 {jt(c.issuedAt)}{c.usedAt ? ` ・ 使用 ${jt(c.usedAt)}(イベント ${c.usedEventId})` : ""}{c.expiresAt ? ` ・ 期限 ${jt(c.expiresAt)}` : " ・ 期限なし"}</div>
+                <div className="text-xs text-gray-600">{c.reason} ・ 発行 {jt(c.issuedAt)}{c.usedAt ? ` ・ 使用 ${jt(c.usedAt)}(${c.usedEventId ? `イベント ${c.usedEventId}` : "本人がアプリで使用"})` : ""}{c.expiresAt ? ` ・ 期限 ${jt(c.expiresAt)}` : " ・ 期限なし"}</div>
                 {c.status === "active" && (
                   <form action={cancelCouponAction.bind(null, info.id, c.id)} className="mt-1 flex gap-1">
                     <select name="reason" className="rounded border p-1" aria-label="取り消しの理由">{REASONS.map((r) => <option key={r}>{r}</option>)}</select>

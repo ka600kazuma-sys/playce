@@ -13,3 +13,23 @@ export function toPublicParticipants(rows: PartRow[]): PublicParticipants {
     photos: shown.map((r) => (typeof r.photoKey === "string" && /^[A-Za-z0-9_-]{22}$/.test(r.photoKey) ? r.photoKey : null)),
   };
 }
+
+// ログイン中のメンバーにだけ見せる「参加者一覧」(2026-12 追加指示)。参加確定の申込の、代表者と同行者を1人ずつ並べる。
+// 上の公開の一覧とは別。未ログインの画面には渡さない。主催者が隠した申込は、同行者も含めて名前を出さない(人数には含める)。
+export type RosterRow = PartRow & { members?: unknown };
+// companionOf は、同行者を登録した代表者(その申込の申込者)のニックネーム。代表者本人には付けない。
+export type Roster = { entries: { name: string; photoKey: string | null; companionOf?: string }[]; total: number };
+
+export function toMemberRoster(rows: RosterRow[]): Roster {
+  const confirmed = rows.filter((r) => r.status === "confirmed").sort((a, b) => a.createdAt - b.createdAt);
+  const entries = confirmed.filter((r) => r.publicHidden !== true).flatMap((r) => {
+    const rep = toPublicParticipants([r]); // 代表者の名前・写真は、公開の一覧と同じ決まり
+    const companions = Array.isArray(r.members) ? r.members.filter((m): m is string => typeof m === "string" && m.trim() !== "") : [];
+    return [
+      { name: rep.names[0], photoKey: rep.photos[0] },
+      ...companions.slice(0, Math.max(0, r.partySize - 1)).map((name) => ({ name, photoKey: null, companionOf: rep.names[0] })), // 同行者はアカウントがないため、写真はない
+    ];
+  });
+  return { entries, total: confirmed.reduce((n, r) => n + r.partySize, 0) };
+}
+

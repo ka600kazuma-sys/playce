@@ -8,7 +8,7 @@ export type TicketInput = {
   event: { startAt: string; venue: string } | null;
   feeYen: number; // 参加費(申込時の料金)
   partySize: number;
-  tapPoints?: number | null;          // このイベントでかざしたときの周内ポイント
+  tapPoints?: number | null;          // このイベントで付いたときの周内ポイント
 };
 export const rewardText = (r: Reward) => (r.kind === "free" ? "参加費1回無料" : `${r.yen}円引き`);
 export const rewardShort = (r: Reward) => (r.kind === "free" ? "無料" : `${r.yen}円引`);
@@ -17,7 +17,7 @@ export type TicketModel = {
   sport: StampSport; label: string; en: string; code: string; accent: string;
   enabled: boolean; points: number; lap: number; tapped: boolean;
   hasEvent: boolean; startAt: string | null; venue: string; venueHref: string | null; participant: string; serial: string;
-  phase: "today" | "next"; kicker: string; // today: かざす前=今日の参加費 / next: かざした後=次回の参加費(目安)
+  phase: "today" | "next"; kicker: string; // today: 付く前=今日の参加費 / next: 付いた後=次回の参加費(目安)
   baseFeeYen: number; priceYen: number; discountYen: number; nextIndex: number; nextText: string;
   slots: Slot[];
 };
@@ -47,16 +47,17 @@ export function buildTicketModel(t: TicketInput, nickname: string, newIndex = 0,
   };
 }
 
-// かざした結果(?tap=...)の、チケット上に出す短い案内。
+// QR・旧タグのURLを開いた結果(?tap=...)の、チケット上に出す短い案内。
 export const TAP_NOTICE: Record<string, string> = {
   off: "スタンプカードがOFFのため、スタンプは押されませんでした",
   noreg: "スタンプを付けられる、参加確定の申込がありません(終了から90日以内のイベントが対象です)",
   already: "付けられるイベントは、すべて取得済みです",
   early: "まだ開始前です(開始の3時間前から読み取れます)",
+  retired: "このタグ・QRでの付与は終了しました。スタンプは、受付と参加費の支払い確認で付きます(0円の回を除く)",
   late: "終了から90日をすぎたイベントには、付けられません",
   unsupported: "このイベントは、スタンプの対象外です",
-  invalid: "このタグは使えません",
-  retry: "読み取れませんでした。もう一度かざしてください",
-  busy: "アクセスが集中しています。少し待って、もう一度かざしてください",
-  bad: "このタグは無効です。主催者にお知らせください",
+  invalid: "このQRは使えません",
+  retry: "読み取れませんでした。もう一度お試しください",
+  busy: "アクセスが集中しています。少し待って、もう一度お試しください",
+  bad: "このQRは無効です。主催者にお知らせください",
 };

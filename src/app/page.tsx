@@ -1,6 +1,6 @@
 import { listPublicEvents } from "@/lib/repo/events";
-import { listPublicParticipants } from "@/lib/repo/participants";
-import type { PublicParticipants } from "@/lib/domain/participants";
+import { listParticipantsWithRoster, listPublicParticipants } from "@/lib/repo/participants";
+import type { PublicParticipants, Roster } from "@/lib/domain/participants";
 import type { PublicEvent } from "@/lib/domain/events";
 import { ymd } from "@/lib/format";
 import { Suspense } from "react";
@@ -48,8 +48,15 @@ async function HomeContent({ searchParams }: { searchParams: Promise<{ view?: st
   const published = inMonth.filter((e) => e.status === "published");
   // 参加表明の一覧・会場リンク・申込済みの確認は、月のイベントが決まったあと、同時に行う。どれも、取得できなくてもカレンダー自体は表示する。
   // 申込済みは、ログイン中のときだけ調べる(申込ボタンを押せなくするため)。
-  const [participants, links, regs] = await Promise.all([
-    view === "list" ? Promise.resolve({} as Record<string, PublicParticipants>) : listPublicParticipants(published.map((e) => e.id)).catch(() => ({} as Record<string, PublicParticipants>)),
+  // 参加者一覧(同行者を含む)は、ログイン中のメンバーにだけ読み出して渡す。
+  const none = { publics: {} as Record<string, PublicParticipants>, rosters: {} as Record<string, Roster> };
+  const loadParticipants = async () => {
+    if (view === "list") return none;
+    const ids = published.map((e) => e.id);
+    return member ? listParticipantsWithRoster(ids) : { ...none, publics: await listPublicParticipants(ids) };
+  };
+  const [{ publics: participants, rosters }, links, regs] = await Promise.all([
+    loadParticipants().catch(() => none),
     venueLinks(inMonth.map((e) => e.venue)), // 会場 → Googleマップのリンク(登録がなければ会場名の検索)
     member ? listMemberRegistrations(member.id, published).catch(() => []) : Promise.resolve([]),
   ]);
@@ -58,7 +65,7 @@ async function HomeContent({ searchParams }: { searchParams: Promise<{ view?: st
   return (
     <main>
       {error && <p role="alert" className="mt-3 rounded-2xl border border-line p-3 text-sm">イベント情報を読み込めませんでした。時間をおいて再度お試しください。</p>}
-      <CalendarView key={`${ym}-${view ?? "month"}`} year={year} month={month} events={inMonth} todayKey={todayKey} nowIso={now.toISOString()} view={view === "list" ? "list" : "month"} participants={participants} venueLinks={links} applied={applied} />
+      <CalendarView key={`${ym}-${view ?? "month"}`} year={year} month={month} events={inMonth} todayKey={todayKey} nowIso={now.toISOString()} view={view === "list" ? "list" : "month"} participants={participants} venueLinks={links} applied={applied} rosters={rosters} />
     </main>
   );
 }

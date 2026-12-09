@@ -167,7 +167,7 @@ export async function getMemberView(id: string): Promise<MemberView | null> {
 }
 // メンバーの削除。ニックネームを解放し、ログイン状態は(メンバーが無くなるため)すべて無効になる。実行記録を memberDeletions に残す。
 // 申込の取消は、呼び出し側(registrations の adminCancel)で先に行う。
-// メンバーの削除時に、スタンプカード(ポイント)と、各イベントでかざした記録を消す。IDで直接消す(検索用の索引に依存しない)。
+// メンバーの削除時に、スタンプカード(ポイント)と、各イベントの参加スタンプの記録を消す。IDで直接消す(検索用の索引に依存しない)。
 async function purgeStampData(memberId: string) {
   const batch = db().batch();
   for (const sport of ["badminton", "volleyball"]) batch.delete(db().collection("stampCards").doc(`${memberId}_${sport}`));

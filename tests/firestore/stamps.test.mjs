@@ -1,4 +1,4 @@
-// スタンプカード: ポイントの付与・二重付与の防止・OFF・時間外・本人以外の分離・割引の適用・タグの再発行・メンバー削除での消去。
+// スタンプカード: ポイントの付与・二重付与の防止・OFF・本人以外の分離・廃止した会場タグ/停止中の付け忘れQR・メンバー削除での消去。
 // 実Firestore+実Next.jsで確認する(npm run test:firestore)。テスト用のデータは zz_test_ で始め、終わりに削除する。
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -44,10 +44,10 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
   const sessionFor = async (m) => { const h = await Mem.getMemberPasswordHash(m.id); const { token } = await Mem.createMemberSession(m.id, h); sessionHashes.push(hashSecret(token)); return token; };
   const iso = (d) => d.toISOString().replace("Z", "+00:00");
   // 申込は、開始前でないとできない。そこで、最初は(これから開催)で作り、申込のあとで、ほしい時刻(offsetHours: 開始が現在から何時間後か)に直す。
-  const want = {}, sportOf = {};
+  const want = {};
   const setTimes = (id, h) => { const start = new Date(Date.now() + h * 3600e3), end = new Date(start.getTime() + 2 * 3600e3); return db().collection("events").doc(id).update({ startAt: iso(start), endAt: iso(end) }); };
   const mkEvent = async ({ sport = "badminton", offsetHours = -1, status = "published", fee = 500 } = {}) => {
-    const id = `zz_test_${rnd()}`; want[id] = offsetHours; sportOf[id] = sport;
+    const id = `zz_test_${rnd()}`; want[id] = offsetHours;
     const h = offsetHours > 0 ? offsetHours : 2, start = new Date(Date.now() + h * 3600e3), end = new Date(start.getTime() + 2 * 3600e3);
     await db().collection("events").doc(id).set({ title: "【自動テスト】スタンプ", sport, venue: "テスト会場", startAt: iso(start), endAt: iso(end), feeYen: fee, capacity: 20, belongings: "", notes: "", status });
     eventIds.push(id); return id;
@@ -60,12 +60,30 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
   // 申込がすんだら、ほしい時刻に直す(複数人が申し込んだあとに、1回だけ)。
   const settled = new Set();
   const settle = async (e) => { if (!settled.has(e)) { settled.add(e); await setTimes(e, want[e]); } };
-  const tp = async (m, e) => { await settle(e); return S.tap(m.id, e, await S.currentTagToken(sportOf[e] ?? "badminton")); };
+  // 付与は受付精算で行う: 受付済み+支払い済みにしてから確定する。戻り値は SettleResult。
+  const tp = async (m, e) => {
+    await settle(e); const r = await regOf(e, m);
+    await db().collection("events").doc(e).collection("registrations").doc(r.id).update({ checkedIn: true, paidYen: r.feeYen * r.partySize });
+    return S.settleVisitStamp(e, r.id);
+  };
   const regOf = async (eid, m) => { const s = await db().collection("events").doc(eid).collection("registrations").where("memberId", "==", m.id).get(); return { id: s.docs[0].id, ...s.docs[0].data() }; };
   const pts = async (m, sport = "badminton") => (await S.getCards(m.id))[sport].points;
   const T = { timeout: 120_000 };
 
-  test("付け忘れ用QR: 1個・2個が付く(申込なし・OFFでも付き、ONになる)。1イベント1回(NFCで付いた人・同時読み取りも二重にならない)。署名違い・範囲外は付かない", T, async () => {
+  const { QR_STAMP_ENABLED } = await import("@/lib/domain/stamps");
+
+  test("付け忘れ用QRは停止中: 正しい署名でも付かず、OFFのカードもONにならない", { ...T, skip: QR_STAMP_ENABLED }, async () => {
+    const { qrToken } = await import("@/lib/domain/stamps");
+    const { formSecret } = await import("@/lib/repo/formtoken");
+    const m = await mkMember("QS"), e = await mkEvent(); await apply(e, m); await settle(e); await S.setEnabled(m.id, "badminton", false);
+    assert.deepEqual(await S.tapQr(m.id, e, 2, qrToken(formSecret(), e, 2)), { result: "retired" });
+    assert.equal(await pts(m), 0);
+    assert.equal((await S.getCards(m.id)).badminton.enabled, false);
+    assert.equal((await db().collection("events").doc(e).collection("stampTaps").doc(m.id).get()).exists, false);
+    assert.equal(S.adminQrTokens(e), null, "管理画面にQRを出さない");
+  });
+
+  test("付け忘れ用QR: 1個・2個が付く(申込なし・OFFでも付き、ONになる)。1イベント1回(受付で付いた人・同時読み取りも二重にならない)。署名違い・範囲外は付かない", { ...T, skip: !QR_STAMP_ENABLED }, async () => {
     const { qrToken } = await import("@/lib/domain/stamps");
     const { formSecret } = await import("@/lib/repo/formtoken");
     const q = (e, n) => qrToken(formSecret(), e, n);
@@ -78,13 +96,13 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     assert.deepEqual(r, { result: "ok", sport: "badminton", points: 2, count: 2 });
     assert.equal((await S.tapQr(a.id, e1, 2, q(e1, 2))).result, "already");
     assert.equal((await S.tapQr(a.id, e1, 1, q(e1, 1))).result, "already", "同じイベントは、1個用でも付かない");
-    assert.equal((await S.tap(a.id, e1, await S.currentTagToken("badminton"))).result, "already", "NFCでも、もう付かない");
+    assert.equal(await tp(a, e1), "already", "受付精算でも、もう付かない");
     assert.equal(await pts(a), 2);
     const t = (await db().collection("events").doc(e1).collection("stampTaps").doc(a.id).get()).data();
     assert.ok(t.via === "qr" && t.count === 2 && t.totalBefore === 0 && t.pointsAfter === 2);
-    // NFCで付いた人には、QRは付かない
+    // 受付で付いた人には、QRは付かない
     const b = await mkMember("QB"), e2 = await mkEvent(); await apply(e2, b); await settle(e2); await S.setEnabled(b.id, "badminton", true);
-    assert.equal((await tp(b, e2)).result, "ok");
+    assert.equal(await tp(b, e2), "awarded");
     assert.equal((await S.tapQr(b.id, e2, 2, q(e2, 2))).result, "already");
     assert.equal(await pts(b), 1);
     // 同時に何回読んでも1回だけ
@@ -110,14 +128,14 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     assert.equal((await S.getCards(nw.id)).badminton.enabled, true);
     // いったんOFFにした人(ポイントは残る)も、QRで加算されてONに戻る
     const off = await mkMember("QO"); await S.setEnabled(off.id, "badminton", true);
-    const eo1 = await mkEvent(); await apply(eo1, off); assert.equal((await tp(off, eo1)).result, "ok");
+    const eo1 = await mkEvent(); await apply(eo1, off); assert.equal(await tp(off, eo1), "awarded");
     await S.setEnabled(off.id, "badminton", false);
     const eo2 = await mkEvent({ offsetHours: -48 }); await settle(eo2);
     assert.equal((await S.tapQr(off.id, eo2, 1, q(eo2, 1))).points, 2);
     assert.equal((await S.getCards(off.id)).badminton.enabled, true);
     // 5の次は1に戻る(4ポイント+2個 → 1)
     const w = await mkMember("QW"); await S.setEnabled(w.id, "badminton", true);
-    for (let i = 0; i < 4; i++) { const e = await mkEvent(); await apply(e, w); assert.equal((await tp(w, e)).result, "ok"); }
+    for (let i = 0; i < 4; i++) { const e = await mkEvent(); await apply(e, w); assert.equal(await tp(w, e), "awarded"); }
     assert.equal(await pts(w), 4);
     const ew = await mkEvent({ offsetHours: -48 }); await apply(ew, w); await settle(ew);
     assert.equal((await S.tapQr(w.id, ew, 2, q(ew, 2))).points, 1);
@@ -125,60 +143,48 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
 
   test("OFFでは貯まらない。ONにすると貯まり、同じイベントでは2回目は付かない", T, async () => {
     const m = await mkMember("A"), e = await mkEvent(); await apply(e, m);
-    assert.equal((await tp(m, e)).result, "off", "初期はOFF");
+    assert.equal((await S.getCards(m.id)).badminton.enabled, true, "初期はON");
+    await S.setEnabled(m.id, "badminton", false);
+    assert.equal(await tp(m, e), "off", "明示的にOFF");
     assert.equal(await pts(m), 0);
     assert.equal((await db().collection("events").doc(e).collection("stampTaps").doc(m.id).get()).exists, false, "OFFでは記録も残らない");
     await S.setEnabled(m.id, "badminton", true);
-    assert.deepEqual(await tp(m, e), { result: "ok", sport: "badminton", points: 1, count: 1 });
-    assert.equal((await tp(m, e)).result, "already");
+    assert.equal(await tp(m, e), "awarded");
+    assert.equal(await tp(m, e), "already");
     assert.equal(await pts(m), 1);
     await S.setEnabled(m.id, "badminton", false);
     assert.equal(await pts(m), 1, "OFFにしても、これまでのポイントは残る");
   });
 
-  test("同時に何回かざしても、付くのは1回だけ(二重付与なし)", T, async () => {
-    const m = await mkMember("B"), e = await mkEvent(); await apply(e, m); await S.setEnabled(m.id, "badminton", true);
-    const rs = await Promise.all(Array.from({ length: 6 }, () => tp(m, e)));
-    assert.equal(rs.filter((r) => r.result === "ok").length, 1, JSON.stringify(rs));
-    assert.equal(rs.filter((r) => r.result === "already").length, 5);
+  test("同時に何回確定しても、付くのは1回だけ(二重付与なし)", T, async () => {
+    const m = await mkMember("B"), e = await mkEvent(); await apply(e, m);
+    await settle(e); const reg = await regOf(e, m); // 準備を1回だけ済ませて、確定だけを同時に実行する
+    await db().collection("events").doc(e).collection("registrations").doc(reg.id).update({ checkedIn: true, paidYen: reg.feeYen });
+    const rs = await Promise.all(Array.from({ length: 6 }, () => S.settleVisitStamp(e, reg.id)));
+    assert.equal(rs.filter((r) => r === "awarded").length, 1, JSON.stringify(rs));
+    assert.equal(rs.filter((r) => r === "already").length, 5);
     assert.equal(await pts(m), 1);
   });
 
-  test("参加確定の申込がない・キャンセル済み・待ちの人には付かない", T, async () => {
-    const m = await mkMember("C"), none = await mkMember("C0"), e = await mkEvent();
-    await S.setEnabled(m.id, "badminton", true); await S.setEnabled(none.id, "badminton", true);
-    await apply(e, m); const reg = await regOf(e, m); await settle(e);
-    assert.equal((await tp(none, e)).result, "noreg", "申込がない");
-    await db().collection("events").doc(e).collection("registrations").doc(reg.id).update({ status: "cancelled" });
-    assert.equal((await tp(m, e)).result, "noreg", "キャンセル済み");
-    await db().collection("events").doc(e).collection("registrations").doc(reg.id).update({ status: "waitlisted" });
-    assert.equal((await tp(m, e)).result, "noreg", "キャンセル待ち");
-    assert.equal((await pts(m)) + (await pts(none)), 0);
-  });
-
-  test("時間外(開始の3時間より前/終了から90日より後)・対象外の競技・非公開は付かない。2日前のイベントは後づけで付く", T, async () => {
-    const m = await mkMember("D"); await S.setEnabled(m.id, "badminton", true); await S.setEnabled(m.id, "volleyball", true);
-    const early = await mkEvent({ offsetHours: 24 }), late = await mkEvent({ offsetHours: -24 * 100 }), past = await mkEvent({ offsetHours: -48 }), other = await mkEvent({ sport: "other" }), draft = await mkEvent({ status: "draft" });
-    for (const e of [early, late, past, other, draft]) { await apply(e, m).catch(() => {}); await settle(e); }
-    assert.equal((await tp(m, early)).result, "early");
-    assert.equal((await tp(m, late)).result, "late");
-    assert.equal((await tp(m, past)).result, "ok", "付け忘れの後づけ");
-    assert.equal((await tp(m, past)).result, "already", "同じイベントは1回だけ");
-    assert.equal((await tp(m, other)).result, "unsupported");
-    assert.equal((await tp(m, draft)).result, "invalid");
-    assert.equal((await S.tap(m.id, "zz_test_not_exist", "1.x")).result, "invalid");
-    assert.equal((await S.tap(m.id, "../x", "1.x")).result, "invalid");
-    assert.equal(await pts(m), 1, "付いたのは、後づけの1件だけ");
+  test("キャンセル済み・待ちの申込、対象外の競技には付かない", T, async () => {
+    const m = await mkMember("C"), e = await mkEvent(); await apply(e, m); const reg = await regOf(e, m);
+    for (const status of ["cancelled", "waitlisted"]) {
+      await db().collection("events").doc(e).collection("registrations").doc(reg.id).update({ status });
+      assert.equal(await tp(m, e), "skip", status);
+    }
+    const other = await mkEvent({ sport: "other" }); await apply(other, m);
+    assert.equal(await tp(m, other), "skip");
+    assert.equal(await pts(m), 0);
   });
 
   test("5ポイントの次は0に戻って、1ポイント目から貯め直す(競技ごとに別々)", T, async () => {
-    const m = await mkMember("E"); await S.setEnabled(m.id, "badminton", true); await S.setEnabled(m.id, "volleyball", true);
+    const m = await mkMember("E");
     const got = [];
-    for (let i = 0; i < 6; i++) { const e = await mkEvent(); await apply(e, m); got.push((await tp(m, e)).points); }
-    // 5ポイントに届くと次の周へ(周内は0)。旧仕様: 5の次は1。
+    for (let i = 0; i < 6; i++) { const e = await mkEvent(); await apply(e, m); await tp(m, e); got.push(await pts(m)); }
+    // 5ポイントに届くと次の周へ(周内は0)。
     assert.deepEqual(got, [1, 2, 3, 4, 0, 1]);
-    const v = await mkEvent({ sport: "volleyball" }); await apply(v, m);
-    assert.equal((await tp(m, v)).points, 1, "バレーボールは別の台紙");
+    const v = await mkEvent({ sport: "volleyball" }); await apply(v, m); await tp(m, v);
+    assert.equal(await pts(m, "volleyball"), 1, "バレーボールは別の台紙");
     assert.equal(await pts(m, "badminton"), 1);
   });
 
@@ -214,20 +220,7 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     assert.ok(hist.size >= 1, "履歴が残る");
   });
 
-  test("タグのURL(競技ごとに1枚): 正しいものだけ通る。別の競技のタグ・改ざんは通らない。再発行で古いURLが使えなくなる", T, async () => {
-    const t1 = await S.currentTagToken("badminton"), v1 = await S.currentTagToken("volleyball");
-    assert.equal(t1, await S.currentTagToken("badminton"), "毎回同じURL");
-    assert.ok(/^\d+\./.test(t1));
-    assert.equal(await S.verifyTag("badminton", t1), true);
-    assert.equal(await S.verifyTag("volleyball", t1), false, "別の競技のタグは使えない");
-    assert.equal(await S.verifyTag("badminton", v1), false);
-    assert.equal(await S.verifyTag("badminton", t1.slice(0, -2) + "xx"), false);
-    assert.equal(await S.verifyTag("other", t1), false, "対象外の競技");
-    assert.equal(await S.bumpTagVersion("other", "test"), null);
-    assert.equal(await S.bumpTagVersion("../x", "test"), null);
-  });
-
-  test("メンバーを削除すると、スタンプカードとかざした記録も消える", T, async () => {
+  test("メンバーを削除すると、スタンプカードと参加スタンプの記録も消える", T, async () => {
     const m = await mkMember("I"), e = await mkEvent(); await apply(e, m); await S.setEnabled(m.id, "badminton", true); await tp(m, e);
     const tapRef = db().collection("events").doc(e).collection("stampTaps").doc(m.id), cardRef = db().collection("stampCards").doc(`${m.id}_badminton`);
     assert.equal((await tapRef.get()).exists && (await cardRef.get()).exists, true);
@@ -235,110 +228,40 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     assert.equal((await tapRef.get()).exists, false); assert.equal((await cardRef.get()).exists, false);
   });
 
-  test("再発行のあと、古いURLでは付かない(付与と同じトランザクションで版を確認)。テストのあとで版を元に戻す", T, async () => {
-    const m = await mkMember("M"), e = await mkEvent(); await apply(e, m); await S.setEnabled(m.id, "badminton", true); await settle(e);
-    const old = await S.currentTagToken("badminton");
-    const hist = db().collection("stampTags").doc("badminton");
-    const before = await hist.get();
-    try {
-      await S.bumpTagVersion("badminton", "test");
-      assert.equal((await S.tap(m.id, e, old)).result, "bad");
-      assert.equal((await S.tapBySport(m.id, "badminton", old)).result, "bad");
-      assert.equal(await pts(m), 0);
-      assert.equal((await S.tapBySport(m.id, "badminton", await S.currentTagToken("badminton"))).result, "ok");
-      assert.equal((await S.tap(m.id, e, "")).result, "bad");
-    } finally {
-      if (before.exists) await hist.set(before.data()); else await hist.delete();
-      const h = await hist.collection("history").where("at", ">=", startedAt).get(); for (const d of h.docs) await d.ref.delete();
-    }
-  });
-
-  test("メンバーがいなければ、カードも記録も作らない(削除と同時の設定・読み取りで残らない)", T, async () => {
+  test("メンバーがいなければ、カードも記録も作らない(削除と同時の設定・精算で残らない)", T, async () => {
     const m = await mkMember("O"), e = await mkEvent(); await apply(e, m); await S.setEnabled(m.id, "badminton", true); await settle(e);
+    const reg = await regOf(e, m);
+    await db().collection("events").doc(e).collection("registrations").doc(reg.id).update({ checkedIn: true, paidYen: reg.feeYen });
     assert.equal(await Mem.deleteMemberRecord(m.id, "test", 0), "ok");
     assert.equal(await S.setEnabled(m.id, "badminton", true), false, "削除後は、カードを作れない");
-    assert.equal((await S.tap(m.id, e, await S.currentTagToken("badminton"))).result, "invalid", "削除後は、付与できない");
+    assert.equal(await S.settleVisitStamp(e, reg.id), "skip", "削除後は、付与できない");
     assert.equal((await db().collection("stampCards").doc(`${m.id}_badminton`).get()).exists, false);
     assert.equal((await db().collection("events").doc(e).collection("stampTaps").doc(m.id).get()).exists, false);
   });
 
-  test("競技のタグ(毎回同じ): かざした人が申し込んでいる、開催中のイベントに付く。同時に複数あれば、開始の早い順に、未取得のものへ", T, async () => {
-    const m = await mkMember("P"), x = await mkEvent({ offsetHours: -1 }), y = await mkEvent({ offsetHours: -0.5 }), other = await mkEvent({ offsetHours: -1 });
-    await apply(x, m); await apply(y, m); await settle(x); await settle(y); await settle(other); // other は申し込まない
-    await S.setEnabled(m.id, "badminton", true);
-    const tk = await S.currentTagToken("badminton");
-    assert.deepEqual(await S.tapBySport(m.id, "badminton", tk), { result: "ok", sport: "badminton", points: 1, count: 1 });
-    assert.equal((await db().collection("events").doc(x).collection("stampTaps").doc(m.id).get()).exists, true, "開始の早いXに付く");
-    assert.deepEqual(await S.tapBySport(m.id, "badminton", tk), { result: "ok", sport: "badminton", points: 2, count: 1 }, "同じタグで、次はY");
-    assert.equal((await db().collection("events").doc(y).collection("stampTaps").doc(m.id).get()).exists, true);
-    assert.equal((await S.tapBySport(m.id, "badminton", tk)).result, "already", "開催中の分はすべて取得済み");
-    assert.equal((await db().collection("events").doc(other).collection("stampTaps").doc(m.id).get()).exists, false, "申し込んでいないイベントには付かない");
-    assert.equal(await pts(m), 2);
-  });
-
-  test("競技のタグ: 開催前=early・終了から90日より後=noreg・申込なし/別の競技=noreg・OFF=off。不正な競技・署名は何もしない", T, async () => {
-    const tk = await S.currentTagToken("badminton");
-    const a = await mkMember("Q1"), early = await mkEvent({ offsetHours: 24 }); await apply(early, a); await S.setEnabled(a.id, "badminton", true);
-    assert.equal((await S.tapBySport(a.id, "badminton", tk)).result, "early");
-    const b = await mkMember("Q2"), late = await mkEvent({ offsetHours: -24 * 100 }); await apply(late, b); await settle(late); await S.setEnabled(b.id, "badminton", true);
-    assert.equal((await S.tapBySport(b.id, "badminton", tk)).result, "noreg", "終了から100日たったイベントは範囲外");
-    const g = await mkMember("Q6"), recent = await mkEvent({ offsetHours: -24 * 3 }); await apply(recent, g); await settle(recent); await S.setEnabled(g.id, "badminton", true);
-    assert.equal((await S.tapBySport(g.id, "badminton", tk)).result, "ok", "3日前のイベントに、付け忘れの後づけ");
-    assert.equal((await S.tapBySport(g.id, "badminton", tk)).result, "already");
-    const c = await mkMember("Q3"); await S.setEnabled(c.id, "badminton", true);
-    assert.equal((await S.tapBySport(c.id, "badminton", tk)).result, "noreg", "申込なし");
-    const d = await mkMember("Q4"), vb = await mkEvent({ sport: "volleyball", offsetHours: -1 }); await apply(vb, d); await settle(vb); await S.setEnabled(d.id, "badminton", true);
-    assert.equal((await S.tapBySport(d.id, "badminton", tk)).result, "noreg", "バレーの申込は、バドのタグでは付かない");
-    assert.equal((await S.tapBySport(d.id, "volleyball", tk)).result, "bad", "バドのタグは、バレーには使えない");
-    const f = await mkMember("Q5"), off = await mkEvent({ offsetHours: -1 }); await apply(off, f); await settle(off);
-    assert.equal((await S.tapBySport(f.id, "badminton", tk)).result, "off", "ONにしていない");
-    assert.equal((await S.tapBySport(f.id, "other", tk)).result, "invalid");
-    assert.equal((await S.tapBySport(f.id, "badminton", "1.x")).result, "bad");
-    assert.equal((await S.tapBySport("../x", "badminton", tk)).result, "invalid");
-    assert.equal((await pts(a)) + (await pts(b)) + (await pts(c)) + (await pts(d)) + (await pts(f)), 0);
-    assert.equal(await pts(g), 1);
-  });
-
-  test("競技のタグ: 検索の範囲(開始14日先まで・終了から90日前まで)の外は、early/late ではなく noreg(仕様)。範囲外の申込が混ざっていても、開催中のものに付く", T, async () => {
-    const tk = await S.currentTagToken("badminton");
-    const m2 = await mkMember("R2"), far2 = await mkEvent({ offsetHours: 24 * 15 }), old2 = await mkEvent({ offsetHours: -24 * 100 });
-    await apply(far2, m2); await apply(old2, m2); await settle(far2); await settle(old2); await S.setEnabled(m2.id, "badminton", true);
-    assert.equal((await S.tapBySport(m2.id, "badminton", tk)).result, "noreg", "15日先・100日前は範囲外");
-    const m = await mkMember("R"), far = await mkEvent({ offsetHours: 24 * 15 }), cur = await mkEvent({ offsetHours: -1 });
-    await apply(far, m); await apply(cur, m); await settle(far); await settle(cur); await S.setEnabled(m.id, "badminton", true);
-    assert.equal((await S.tapBySport(m.id, "badminton", tk)).result, "ok", "範囲外の申込が混ざっていても、開催中のイベントに付く");
-  });
-
-  test("HTTP: タグのURLは、未ログインはログインへ・無効な署名は何もしない・ログイン中なら付与。画面は本人の分だけ", { timeout: 240_000 }, async () => {
+  test("HTTP: 廃止した会場タグのURLは何も付けない。受付で付いた分はチケットに出る。画面は本人の分だけ", { timeout: 240_000 }, async () => {
     for (let i = 0; i < 60; i++) { try { const r = await fetch(`${BASE}/`, { redirect: "manual" }); if (r.status === 200) break; } catch {} await sleep(1000); }
     const get = (path, cookie) => fetch(`${BASE}${path}`, { redirect: "manual", headers: cookie ? { cookie } : {} });
-    const m = await mkMember("J"), e = await mkEvent(); await apply(e, m); await S.setEnabled(m.id, "badminton", true);
-    await settle(e); const tk = await S.currentTagToken("badminton"), path = `/stamp/t/badminton/${tk}`;
-    const anon = await get(path);
-    assert.equal(anon.status, 307);
-    assert.match(anon.headers.get("location"), new RegExp(`^/login\\?next=${encodeURIComponent(path).replaceAll(".", "\\.")}$`));
-    assert.equal(anon.headers.get("referrer-policy"), "no-referrer");
-    assert.match(anon.headers.get("cache-control") ?? "", /no-store/);
+    const m = await mkMember("J"), e = await mkEvent(); await apply(e, m); await settle(e);
     const cookie = `playce_member=${await sessionFor(m)}`;
-    const bad = await get(`/stamp/t/badminton/1.${"A".repeat(32)}`, cookie);
-    assert.match(bad.headers.get("location"), /\?tap=bad$/);
-    assert.equal(await pts(m), 0, "無効な署名では付かない");
-    const ok = await get(path, cookie);
-    assert.match(ok.headers.get("location"), /^\/stamp\?tap=ok&sport=badminton$/);
-    assert.equal(await pts(m), 1);
-    assert.match((await get(path, cookie)).headers.get("location"), /tap=already/);
-    assert.equal(await pts(m), 1);
+    const paths = [`/stamp/t/badminton/1.${"A".repeat(32)}`, ...(QR_STAMP_ENABLED ? [] : [`/stamp/q/${e}/1/${"A".repeat(32)}`])];
+    for (const path of paths) for (const c of [undefined, cookie]) {
+      const r = await get(path, c);
+      assert.equal(r.status, 307, path);
+      assert.match(r.headers.get("location"), /^\/stamp\?tap=retired$/);
+      assert.equal(r.headers.get("referrer-policy"), "no-referrer");
+    }
+    assert.equal(await pts(m), 0);
+    assert.equal(await tp(m, e), "awarded");
     const page = await get("/stamp?tap=ok&sport=badminton", cookie);
     assert.equal(page.status, 200);
     const html = await page.text();
-    assert.ok(html.includes("PLAYCE STAMP TICKET") && html.includes("THANK"), "かざした後のチケット");
+    assert.ok(html.includes("PLAYCE STAMP TICKET") && html.includes("THANK"), "付いた後のチケット");
     assert.ok(!html.includes(m.id), "画面にメンバーIDを出さない");
     // アドレスを書き換えても、押されたことにはならない
     const other = await mkMember("K"); const oc = `playce_member=${await sessionFor(other)}`;
     const faked = await (await get("/stamp?tap=ok&sport=badminton", oc)).text();
     assert.ok(!faked.includes("THANK"), "押されていない人のチケットにハンコは出ない");
-    assert.match((await get(`/stamp/t/other/${tk}`, cookie)).headers.get("location"), /\?tap=bad$/, "対象外の競技のタグ");
-    assert.match((await get(`/stamp/t/volleyball/${tk}`, cookie)).headers.get("location"), /\?tap=bad$/, "バドのタグはバレーでは使えない");
     // ?tap= に変な値(継承プロパティ名・配列)を入れても、エラーにならない
     for (const q of ["__proto__", "constructor", "toString", "x&tap=y"]) { const r = await get(`/stamp?tap=${q}`, cookie); assert.equal(r.status, 200, q); }
     // 未ログインの画面
@@ -347,7 +270,7 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     // 設定画面は未ログインだとログインを促す
     assert.equal((await get("/stamp/settings")).status, 200);
     // 管理画面は未ログインでログインへ
-    for (const p of ["/admin/stamp"]) assert.equal((await get(p)).status, 307, p);
+    assert.equal((await get("/admin/stamp")).status, 307);
   });
 }
 

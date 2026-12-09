@@ -55,6 +55,26 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     const draft = await fetch(`${BASE}/events/${draftId}`); assert.equal(draft.status, 404); assert.ok(!(await draft.text()).includes(N.draft));
   });
 
+  test("参加者一覧(同行者を含む)は、ログイン中のメンバーのカレンダーにだけ渡る。隠した人・取消は出ない", { timeout: 180_000 }, async () => {
+    const Mem = await import("@/lib/repo/members");
+    const nickname = `zz_test_V${rnd()}`.slice(0, 20);
+    const m = await Mem.createMember(nickname, "テスト用パスワード-12345", "self"); assert.ok(m.ok);
+    try {
+      const { token } = await Mem.createMemberSession(m.id, await Mem.getMemberPasswordHash(m.id));
+      const t = await (await fetch(`${BASE}/?m=${ym}`, { headers: { cookie: `playce_member=${token}` } })).text();
+      assert.ok(t.includes(N.comp), "ログイン中は同行者も出る");
+      assert.ok(t.includes("companionOf"), "ログイン中は登録者も渡る");
+      assert.ok(!(await html(`/?m=${ym}`)).includes("companionOf"), "未ログインには登録者を渡さない");
+      for (const v of [N.hidden, N.cancelled, N.draft]) assert.ok(!t.includes(v));
+      assert.ok(!(await html(`/?m=${ym}`)).includes(N.comp), "未ログインには渡らない");
+      const bad = await (await fetch(`${BASE}/?m=${ym}`, { headers: { cookie: "playce_member=forged" } })).text();
+      assert.ok(!bad.includes(N.comp), "偽のCookieには渡らない");
+    } finally {
+      await Mem.deleteMemberRecord(m.id, "test", 0);
+      for (const d of (await db().collection("memberDeletions").where("memberId", "==", m.id).get()).docs) await d.ref.delete();
+    }
+  });
+
   test("主催者が「表示する」に戻すと、名前が出る(いったん隠した人も人数は含まれていた)", { timeout: 120_000 }, async () => {
     assert.equal(await P.setPublicHidden(id, hid.id, false, "test"), "ok");
     assert.ok((await html(`/events/${id}`)).includes(N.hidden));

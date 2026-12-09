@@ -2,8 +2,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Icon } from "./icons";
-import { ParticipantList } from "./ParticipantList";
-import type { PublicParticipants } from "@/lib/domain/participants";
+import { MemberRoster, ParticipantList } from "./ParticipantList";
+import type { PublicParticipants, Roster } from "@/lib/domain/participants";
 import { SPORT_LABEL, type PublicEvent } from "@/lib/domain/events";
 import { WEEKDAYS, dateLabel, holidaysOf, monthGrid, shiftYm, toKey, ymText } from "@/lib/domain/calendar";
 
@@ -16,7 +16,7 @@ const hm = (iso: string) => new Intl.DateTimeFormat("ja-JP", { timeZone: TZ, hou
 
 // 月間カレンダー。日付を選ぶと、その日の開催情報と申込ボタンを下に表示する(実際の登録データのみ)。
 // events は公開してよいフィールドだけ(サーバーで検証済み)。nowIso はサーバー時刻(ハイドレーション差を避ける)。
-export function CalendarView({ year, month, events, todayKey, nowIso, view, participants, venueLinks, applied = {} }: { year: number; month: number; events: PublicEvent[]; todayKey: string; nowIso: string; view: "month" | "list"; participants: Record<string, PublicParticipants>; venueLinks: Record<string, string>; applied?: Record<string, "confirmed" | "waiting"> }) {
+export function CalendarView({ year, month, events, todayKey, nowIso, view, participants, venueLinks, applied = {}, rosters = {} }: { year: number; month: number; events: PublicEvent[]; todayKey: string; nowIso: string; view: "month" | "list"; participants: Record<string, PublicParticipants>; venueLinks: Record<string, string>; applied?: Record<string, "confirmed" | "waiting">; rosters?: Record<string, Roster> }) {
   const hol = holidaysOf(year);
   const inMonthToday = todayKey.startsWith(ymText(year, month));
   const [selected, setSelected] = useState<string | null>(inMonthToday ? todayKey : null);
@@ -85,7 +85,7 @@ export function CalendarView({ year, month, events, todayKey, nowIso, view, part
             <>
               <h2 className="m-0 font-serif text-lg font-medium text-navy">{dateLabel(sel[0], sel[1], sel[2])}</h2>
               {(byDay.get(selected!) ?? []).length === 0 && <p className="text-sm text-soft">この日の開催はありません。</p>}
-              {(byDay.get(selected!) ?? []).map((e) => <EventCard key={e.id} e={e} nowIso={nowIso} p={participants[e.id]} showParticipants={e.status === "published"} mapHref={venueLinks[e.venue]} applied={applied[e.id]} />)}
+              {(byDay.get(selected!) ?? []).map((e) => <EventCard key={e.id} e={e} nowIso={nowIso} p={participants[e.id]} showParticipants={e.status === "published"} mapHref={venueLinks[e.venue]} applied={applied[e.id]} roster={e.status === "published" ? rosters[e.id] : undefined} />)}
             </>
           )}
         </section>
@@ -94,7 +94,7 @@ export function CalendarView({ year, month, events, todayKey, nowIso, view, part
   );
 }
 
-function EventCard({ e, nowIso, p, showParticipants, mapHref, applied }: { e: PublicEvent; nowIso: string; p: PublicParticipants | undefined; showParticipants: boolean; mapHref?: string; applied?: "confirmed" | "waiting" }) {
+function EventCard({ e, nowIso, p, showParticipants, mapHref, applied, roster }: { e: PublicEvent; nowIso: string; p: PublicParticipants | undefined; showParticipants: boolean; mapHref?: string; applied?: "confirmed" | "waiting"; roster?: Roster }) {
   const started = new Date(e.startAt) <= new Date(nowIso);
   return (
     <article className="grid gap-2 border-t border-line pt-3.5 first:border-t-0 first:pt-0">
@@ -113,6 +113,7 @@ function EventCard({ e, nowIso, p, showParticipants, mapHref, applied }: { e: Pu
           ? <span aria-disabled="true" className="grid min-h-[52px] cursor-not-allowed place-items-center rounded-2xl bg-gray-400 text-lg font-semibold tracking-widest text-gray-100">{applied === "confirmed" ? "申込済み" : "キャンセル待ち(申込済み)"}</span>
           : <Link href={`/events/${e.id}/apply`} className="grid min-h-[52px] place-items-center rounded-2xl bg-navy-deep text-lg font-semibold tracking-widest text-white">参加申込</Link>)
         : <p className="text-sm text-soft">{e.status === "cancelled" ? "この開催は中止になりました。" : e.status === "postponed" ? "延期になりました。日程が決まり次第お知らせします。" : "受付は終了しました。"}</p>}
+      {roster && <MemberRoster r={roster} />}
     </article>
   );
 }

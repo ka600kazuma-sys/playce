@@ -59,6 +59,25 @@ export function cardStateOf(d: { lap?: unknown; points?: unknown } | undefined):
   return stateOf(p);
 }
 
+// ---- ON/OFF(2026-12: 初期値ON) ----
+// カードの保存がまだ無い(d === undefined)人はON。保存があるカードは、enabled が true のときだけON(明示的なOFFは、OFFのまま)。
+export const cardEnabledOf = (d: { enabled?: unknown } | undefined): boolean => d === undefined || d.enabled === true;
+// ポイント付与などで、カードを初めて保存するときの共通項目。ONで始め、enabledAt は作成時刻。
+export const newCardFields = (memberId: string, sport: string, now: number) => ({ memberId, sport, enabled: true, enabledAt: now, createdAt: now, updatedAt: now });
+// 一括ON移行(scripts/enable-stamp-cards.mjs)の判定: 無ければ作成、ONでなければONに、ONなら何もしない。
+export const enableAction = (d: { enabled?: unknown } | undefined): "create" | "enable" | "keep" => (d === undefined ? "create" : d.enabled === true ? "keep" : "enable");
+
+// ---- クーポンを、いま使えるか(画面の表示と、本人の使用処理で共通) ----
+// sameDay=false(初期値)のときは、発行された日(日本時間の日付)には使えない。
+const jstDay = (ms: number) => Math.floor((ms + 9 * 3600e3) / 864e5);
+export type CouponUsable = "ok" | "not_active" | "expired" | "same_day";
+export function couponUsable(c: { status?: unknown; issuedAt?: unknown; expiresAt?: unknown }, sameDay: boolean, now: number): CouponUsable {
+  if (c.status !== "active") return "not_active";
+  if (typeof c.expiresAt === "number" && c.expiresAt < now) return "expired";
+  if (!sameDay && jstDay(typeof c.issuedAt === "number" ? c.issuedAt : 0) === jstDay(now)) return "same_day";
+  return "ok";
+}
+
 const isReward = (r: unknown): r is Reward => {
   if (typeof r !== "object" || r === null) return false;
   const o = r as Record<string, unknown>;

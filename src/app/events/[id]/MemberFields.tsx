@@ -7,6 +7,7 @@ export function MemberFields({ initial }: { initial: string[] }) {
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-semibold">同行者のニックネーム（任意・最大9人）</legend>
+      <p className="text-xs text-gray-600">同行者の名前は、ログイン中のメンバーに表示されます。本名は避け、ご本人に伝えてから入力してください。</p>
       {rows.map((v, i) => (
         <div key={i} className="flex gap-2">
           <input name="members" defaultValue={v} maxLength={30} className="block w-full rounded border p-3 text-base" autoComplete="off" />

@@ -14,7 +14,7 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
   return (
     <main className="mx-auto max-w-sm space-y-4 py-6">
       <h1 className="font-serif text-xl font-medium text-navy">はじめに、ニックネームとパスワードを決めてください</h1>
-      <p className="text-sm text-soft">メールアドレスは不要です。登録は最初の1回だけで、次回からは自動でログインします。パスワードは、タグ・QRで開くSafariや、履歴を消したあとのログインに使うので、忘れないようにしてください。ニックネームは、あとから変更できます。</p>
+      <p className="text-sm text-soft">メールアドレスは不要です。登録は最初の1回だけで、次回からは自動でログインします。パスワードは、受付のQRで開くSafariや、履歴を消したあとのログインに使うので、忘れないようにしてください。ニックネームは、あとから変更できます。</p>
       <form action={signupAction} className="space-y-3 rounded-2xl border border-line p-4">
         <input type="hidden" name="next" value={next} />
         <div aria-hidden="true" style={{ position: "absolute", left: "-10000px" }}><label>ウェブサイト<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
