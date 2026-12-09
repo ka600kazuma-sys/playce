@@ -22,6 +22,9 @@ export const SCOPES = {
   stamp: { limit: 120, windowMs: 10 * 60 * 1000 },     // スタンプの付け忘れQRの読み取り(IPごと。会場のWi-Fiは同じIPになるため、多めにする。署名は総当たり不能)
   couponuse: { limit: 20, windowMs: 10 * 60 * 1000 }, // 本人のクーポン使用(メンバーごと)
   pubcal: { limit: 120, windowMs: 10 * 60 * 1000 },    // 案内サイト用の公開カレンダーAPI(IPごと。読み取りのみ)
+  guestres: { limit: 10, windowMs: 10 * 60 * 1000 },   // ゲストWeb予約(IPごと。会場や同じ回線は同じIPになるが、1人1回のため10回で足りる)
+  guestkey: { limit: 20, windowMs: 10 * 60 * 1000 },   // ゲストWeb予約(冪等キーごと。同じ要求の異常な繰り返し)
+  guestmanage: { limit: 30, windowMs: 10 * 60 * 1000 }, // ゲスト予約の確認・キャンセル(IPごと。トークン総当たり対策を兼ねる)
   push: { limit: 30, windowMs: 10 * 60 * 1000 },      // 通知の登録・解除(メンバーごと)
   pushsend: { limit: 10, windowMs: 10 * 60 * 1000 },  // 主催者の通知送信(誤操作の連続送信を防ぐ)
 } as const;

@@ -40,7 +40,7 @@ export default async function PrintRoster({ params }: { params: Promise<{ id: st
               <td className="w-12 border border-gray-500 p-2 text-center text-xl">{r.checkedIn ? "済" : "☐"}</td>
               <td className="w-12 border border-gray-500 p-2 text-center text-xl">{balance(r) <= 0 && amountDue(r) > 0 ? "済" : "☐"}</td>
               <td className="border border-gray-500 p-2">{amountDue(r).toLocaleString()}円</td>
-              <td className="border border-gray-500 p-2 text-xs">{[r.source === "walkin" ? "飛び入り" : "", r.status === "offered" ? "繰上げ確認中" : "", r.reconfirm ? "日程の継続確認待ち" : ""].filter(Boolean).join(" / ")}</td>
+              <td className="border border-gray-500 p-2 text-xs">{[r.source === "walkin" ? "飛び入り" : "", r.reservationNo ? `Web申込 ${r.reservationNo}` : "", r.status === "offered" ? "繰上げ確認中" : "", r.reconfirm ? "日程の継続確認待ち" : ""].filter(Boolean).join(" / ")}</td>
             </tr>
           ))}
         </tbody>

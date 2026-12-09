@@ -1,7 +1,7 @@
-import type { PublicParticipants, Roster } from "@/lib/domain/participants";
+import { ORIGIN_LABEL, type Origin, type PublicParticipants, type Roster } from "@/lib/domain/participants";
 
 // 参加者1人分のチップ(写真か頭文字の円+ニックネーム)。
-function Chip({ name, photoKey, companionOf }: { name: string; photoKey: string | null | undefined; companionOf?: string }) {
+function Chip({ name, photoKey, origin, companionOf }: { name: string; photoKey: string | null | undefined; origin: Origin; companionOf?: string }) {
   return (
     <li className="flex items-center gap-1.5 rounded-full bg-tint py-1 pl-1 pr-3 text-sm text-navy">
       {photoKey ? (
@@ -10,12 +10,11 @@ function Chip({ name, photoKey, companionOf }: { name: string; photoKey: string 
       ) : (
         <span aria-hidden className="grid h-7 w-7 flex-none place-items-center rounded-full bg-white font-serif text-xs text-navy">{Array.from(name)[0] ?? ""}</span>
       )}
-      {companionOf ? (
-        <span className="flex flex-col leading-tight">
-          <span>{name}</span>
-          <span className="text-[11px] text-soft">{companionOf}さんの同行者</span>
-        </span>
-      ) : <span>{name}</span>}
+      <span className="flex flex-col leading-tight">
+        <span>{name}</span>
+        {companionOf && <span className="text-[11px] text-soft">{companionOf}さんの同行者</span>}
+        <span className="text-[11px] text-soft" data-testid="origin">{ORIGIN_LABEL[origin]}</span>
+      </span>
     </li>
   );
 }
@@ -29,7 +28,7 @@ export function MemberRoster({ r }: { r: Roster }) {
     <section className="grid gap-1.5 border-t border-line pt-3" aria-label="参加者一覧">
       <h4 className="m-0 text-[15px] font-semibold">参加者一覧</h4>
       <ul className="flex flex-wrap gap-1.5">
-        {r.entries.map((x, i) => <Chip key={`${i}-${x.name}`} name={x.name} photoKey={x.photoKey} companionOf={x.companionOf} />)}
+        {r.entries.map((x, i) => <Chip key={`${i}-${x.name}`} name={x.name} photoKey={x.photoKey} origin={x.origin} companionOf={x.companionOf} />)}
         {rest > 0 && <li className="rounded-full border border-line px-3 py-1 text-sm text-soft">ほか {rest}人</li>}
       </ul>
     </section>
@@ -48,7 +47,7 @@ export function ParticipantList({ p }: { p: PublicParticipants | undefined }) {
       <p className="text-[15px] font-semibold">参加表明 {total}人</p>
       {total === 0 ? <p className="text-sm text-soft">まだ参加表明はありません。</p> : (
         <ul className="flex flex-wrap gap-1.5">
-          {names.map((n, i) => <Chip key={`${i}-${n}`} name={n} photoKey={photos[i]} />)}
+          {names.map((n, i) => <Chip key={`${i}-${n}`} name={n} photoKey={photos[i]} origin={p?.origins?.[i] ?? "app"} />)}
           {rest > 0 && <li className="rounded-full border border-line px-3 py-1 text-sm text-soft">ほか {rest}人</li>}
         </ul>
       )}

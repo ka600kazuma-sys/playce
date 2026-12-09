@@ -25,7 +25,7 @@ async function loadRows(eventIds: string[]): Promise<Record<string, RosterRow[]>
   const ids = eventIds.filter(validId);
   const loaded = await Promise.all(ids.map(async (id) => {
     const snap = await db().collection("events").doc(id).collection("registrations").where("status", "==", "confirmed").get();
-    return { id, raw: snap.docs.map((d) => d.data() as Partial<RosterRow> & { memberId?: string }) };
+    return { id, raw: snap.docs.map((d) => d.data() as Partial<RosterRow> & { memberId?: string; source?: string }) };
   }));
   // メンバーの情報(いまのニックネーム・公開の写真キー)は、全イベント分をまとめて1回で読む。隠した人は、名前も写真も出さないので、読まない。
   const info = await currentMemberDisplay(loaded.flatMap((e) => e.raw.filter((x) => x.publicHidden !== true).map((x) => x.memberId ?? "")));
@@ -36,7 +36,7 @@ async function loadRows(eventIds: string[]): Promise<Record<string, RosterRow[]>
       return {
         nickname: (shown && info[x.memberId!]?.nickname) || String(x.nickname ?? ""), partySize: Number(x.partySize ?? 1), status: "confirmed", publicHidden: x.publicHidden === true, createdAt: Number(x.createdAt ?? 0),
         photoKey: shown ? info[x.memberId!]?.photoKey ?? null : null,
-        members: x.members,
+        members: x.members, source: typeof x.source === "string" ? x.source : undefined,
       };
     });
     out[id] = rows;

@@ -15,7 +15,7 @@ import { listWalkinRequests } from "@/lib/repo/receptionqr";
 
 export const dynamic = "force-dynamic";
 const yen = (n: number) => `${n.toLocaleString()}円`;
-const SRC: Record<string, string> = { walkin: "飛び入り(当日)", qr_walkin: "当日参加(QR)", web: "事前予約" };
+const SRC: Record<string, string> = { walkin: "飛び入り(当日)", qr_walkin: "当日参加(QR)", web: "事前予約", guest_web: "Web申込・未連携" };
 const jt = (ms: number) => `${dateText(new Date(ms).toISOString())} ${timeText(new Date(ms).toISOString())}`;
 
 export default async function Reception({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; err?: string; ok?: string }> }) {
@@ -32,7 +32,7 @@ export default async function Reception({ params, searchParams }: { params: Prom
   catch { return <main className="p-4">読み込めませんでした。時間をおいて再度お試しください。</main>; }
   if (!e) notFound();
   const active = regs.filter((r) => r.status === "confirmed");
-  const shown = active.filter((r) => matches(q, [r.nickname, ...r.members]));
+  const shown = active.filter((r) => matches(q, [r.nickname, ...r.members, r.reservationNo ?? "", (r.reservationNo ?? "").replace("-", "")]));
   const t = totals(regs.map((r) => ({ ...r, counts: r.status === "confirmed" })));
   const checked = active.filter((r) => r.checkedIn);
   const waiting = regs.filter((r) => r.status === "waitlisted" || r.status === "offered").length;
@@ -69,7 +69,7 @@ export default async function Reception({ params, searchParams }: { params: Prom
       <QuickReception eventId={id} regs={active.map((r) => ({ id: r.id, nickname: r.nickname, members: r.members, partySize: r.partySize, checkedIn: r.checkedIn, balance: Math.max(0, balance(r)), reconfirm: r.reconfirm }))} />
 
       <form className="flex gap-2" action="">
-        <input name="q" defaultValue={q} placeholder="ニックネームで検索" className="w-full rounded border p-3 text-base" autoComplete="off" />
+        <input name="q" defaultValue={q} placeholder="ニックネーム・予約番号(W-XXXX)で検索" className="w-full rounded border p-3 text-base" autoComplete="off" />
         <button className="rounded border px-4">検索</button>
       </form>
 
@@ -90,13 +90,13 @@ export default async function Reception({ params, searchParams }: { params: Prom
                 {bal > 0 && <><input type="checkbox" form="group" name="reg" value={r.id} className="mt-1 h-5 w-5" aria-label={`${r.nickname}をまとめ支払いに含める`} />
                   <input type="hidden" form="group" name={`amount_${r.id}`} value={bal} /></>}
                 <div className="flex-1">
-                  <div className="font-semibold">{r.nickname} <span className="text-sm font-normal">{r.partySize}人 {SRC[r.source] && `（${SRC[r.source]}）`}</span>{r.reconfirm && <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs font-normal">日程の継続確認待ち</span>}</div>
+                  <div className="font-semibold">{r.nickname} <span className="text-sm font-normal">{r.partySize}人 {SRC[r.source] && `（${r.source === "guest_web" && r.guestLinked ? "Web申込・アプリ連携済み" : SRC[r.source]}）`}</span>{r.reservationNo && <span className="ml-2 rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold" data-testid="resno">予約番号 {r.reservationNo}</span>}{r.reconfirm && <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs font-normal">日程の継続確認待ち</span>}</div>
                   {r.members.length > 0 && <div className="text-xs text-gray-500">同行: {r.members.join("、")}</div>}
                   <div className="text-sm">料金 {yen(r.feeYen)}×{r.partySize} = {yen(amountDue(r))} / 入金 {yen(r.paidYen)} / <strong>{bal > 0 ? `残 ${yen(bal)}` : "支払い済み"}</strong></div>
                 </div>
               </div>
               <div className="rounded-xl bg-blue-50 p-2 text-sm">
-                {SRC[r.source] ?? "事前予約"} ・ {r.checkedIn ? `受付済み${ss[r.id]?.checkedInAt ? `(${jt(ss[r.id].checkedInAt as number)})` : ""}` : "未受付"} ・ {bal <= 0 && amountDue(r) > 0 ? "支払い確認済み" : amountDue(r) === 0 ? "参加費0円" : "未払い"} ・ スタンプ{ss[r.id]?.state === "awarded" ? "付与済み(受付・支払いを取り消しても、ポイントは自動では戻りません。必要なら「会員のスタンプ操作」で取り消してください)" : ss[r.id]?.state === "waiting" ? "付与待ち(受付+支払い確認で確定)" : "対象外(会員未連携)"}
+                {r.source === "guest_web" && r.guestLinked ? "Web申込・アプリ連携済み" : SRC[r.source] ?? "事前予約"} ・ {r.checkedIn ? `受付済み${ss[r.id]?.checkedInAt ? `(${jt(ss[r.id].checkedInAt as number)})` : ""}` : "未受付"} ・ {bal <= 0 && amountDue(r) > 0 ? "支払い確認済み" : amountDue(r) === 0 ? "参加費0円" : "未払い"} ・ スタンプ{ss[r.id]?.state === "awarded" ? "付与済み(受付・支払いを取り消しても、ポイントは自動では戻りません。必要なら「会員のスタンプ操作」で取り消してください)" : ss[r.id]?.state === "waiting" ? "付与待ち(受付+支払い確認で確定)" : "対象外(会員未連携)"}
                 {ss[r.id]?.couponYen != null && <span> ・ クーポン {yen(ss[r.id].couponYen as number)} 引き 適用済み</span>}
                 {(ss[r.id]?.coupons.length ?? 0) > 0 && (
                   <form action={useCouponAction.bind(null, id, r.id)} className="mt-1 flex flex-wrap gap-1">
