@@ -1,13 +1,15 @@
 import "server-only";
 import { db } from "@/lib/firebase/admin";
 import { hashSecret, isTokenShape, newToken } from "@/lib/domain/registration";
-import { MAX_POSTS, nextStatusAfterPost, type NewThread, type Post, type ThreadStatus, type ThreadView } from "@/lib/domain/messages";
+import { BADGE_MAX_COOKIES, MAX_POSTS, computeBadge, makeSnippet, nextStatusAfterPost, type Badge, type NewThread, type Post, type ThreadStatus, type ThreadView } from "@/lib/domain/messages";
 
 // 参加者向けはトークン(ハッシュ化してドキュメントIDに使う)でのみ参照する。管理者向けは呼び出し側で requireAdmin() を済ませること。
 const col = () => db().collection("messages");
 const validId = (id: string) => /^[a-f0-9]{64}$/.test(id);
 type Raw = Omit<ThreadView, "id" | "postCount"> & { postCount?: number };
 const toView = (id: string, d: Raw): ThreadView => ({ ...d, id, postCount: d.postCount ?? 0 });
+// 参加者向けには、管理画面用の冒頭(lastSnippet)を渡さない。
+const toParticipantView = (id: string, d: Raw): ThreadView => { const { lastSnippet: _omit, ...rest } = d; void _omit; return toView(id, rest); };
 
 export async function createThread(input: NewThread, eventTitle: string | null): Promise<{ token: string }> {
   const { token, hash } = newToken();
@@ -16,7 +18,7 @@ export async function createThread(input: NewThread, eventTitle: string | null):
   const batch = db().batch();
   batch.create(ref, {
     nickname: input.nickname, eventId: input.eventId ?? null, eventTitle, status: "open", createdAt: now, updatedAt: now,
-    unreadByAdmin: true, unreadByParticipant: false, lastFrom: "participant", postCount: 1,
+    unreadByAdmin: true, unreadByParticipant: false, lastFrom: "participant", postCount: 1, lastSnippet: makeSnippet(input.body),
   });
   batch.create(ref.collection("posts").doc(), { at: now, from: "participant", body: input.body });
   await batch.commit();
@@ -36,7 +38,7 @@ export async function getThreadByToken(token: string): Promise<{ thread: ThreadV
   if (!s.exists) return null;
   const d = s.data() as Raw;
   if (d.unreadByParticipant) await ref.update({ unreadByParticipant: false });
-  return { thread: toView(s.id, { ...d, unreadByParticipant: false }), posts: await readPosts(ref) };
+  return { thread: toParticipantView(s.id, { ...d, unreadByParticipant: false }), posts: await readPosts(ref) };
 }
 
 export type PostResult = "ok" | "not_found" | "full";
@@ -49,7 +51,7 @@ async function addPost(ref: FirebaseFirestore.DocumentReference, from: "particip
     const now = Date.now();
     tx.create(ref.collection("posts").doc(), { at: now, from, body });
     tx.update(ref, {
-      updatedAt: now, lastFrom: from, postCount: (d.postCount ?? 0) + 1, status: nextStatusAfterPost(from, d.status),
+      updatedAt: now, lastFrom: from, lastSnippet: makeSnippet(body), postCount: (d.postCount ?? 0) + 1, status: nextStatusAfterPost(from, d.status),
       ...(from === "participant" ? { unreadByAdmin: true } : { unreadByParticipant: true }),
     });
     return "ok";
@@ -94,5 +96,20 @@ export async function setThreadStatus(id: string, status: ThreadStatus): Promise
 export async function getThreadSummary(token: string): Promise<ThreadView | null> {
   if (!isTokenShape(token)) return null;
   const s = await col().doc(hashSecret(token)).get();
-  return s.exists ? toView(s.id, s.data() as Raw) : null;
+  return s.exists ? toParticipantView(s.id, s.data() as Raw) : null;
+}
+
+// ---- ヘッダーのバッジ用(本人のブラウザ/セッションにだけ返す。呼び出し側は no-store) ----
+export async function unhandledCount(): Promise<number> {
+  const snap = await col().where("status", "==", "open").count().get();
+  return snap.data().count;
+}
+export async function badgeFor(isAdmin: boolean, cookieTokens: string[]): Promise<Badge> {
+  if (isAdmin) return computeBadge({ isAdmin: true, adminOpenCount: await unhandledCount().catch(() => 0), ownThreads: [] });
+  const tokens = cookieTokens.filter(isTokenShape).slice(0, BADGE_MAX_COOKIES);
+  if (tokens.length === 0) return computeBadge({ isAdmin: false, adminOpenCount: 0, ownThreads: [] });
+  // 1回の読み取りで、返信の未読フラグだけを取る(本文は読まない)
+  const refs = tokens.map((t) => col().doc(hashSecret(t)));
+  const snaps = await db().getAll(...refs, { fieldMask: ["unreadByParticipant"] });
+  return computeBadge({ isAdmin: false, adminOpenCount: 0, ownThreads: snaps.filter((s) => s.exists).map((s) => ({ unreadByParticipant: s.get("unreadByParticipant") === true })) });
 }

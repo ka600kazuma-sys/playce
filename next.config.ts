@@ -16,6 +16,7 @@ const nextConfig: NextConfig = {
       ] },
       // ブラウザごとに内容が変わる画面(Cookieに基づく一覧)は、共有キャッシュ(CDN)に保存させない
       { source: "/contact", headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      { source: "/api/messages/badge", headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
       { source: "/me", headers: [{ key: "Cache-Control", value: "private, no-store" }, { key: "X-Robots-Tag", value: "noindex, nofollow" }] },
       // スタンプのタグURL(署名つき)は、Referer に漏らさず、キャッシュ・検索登録をしない。スタンプ画面は本人専用のため共有キャッシュに載せない
       { source: "/stamp/t/:sport/:token", headers: [

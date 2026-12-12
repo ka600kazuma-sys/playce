@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
+import { badgeLabel, type Badge } from "@/lib/domain/messages";
 import { visibleMenu, type MenuItem } from "@/lib/menu";
 
 // 参加者向け画面の共通枠: 上部バー+左スライドメニュー。下部の固定ナビは設けない。
@@ -47,10 +48,13 @@ export function SiteShell({ isAdmin, memberNickname, children }: { isAdmin: bool
   return (
     <>
       <div inert={open} className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 pb-6">
-        <header className="grid grid-cols-[48px_1fr_48px] items-center border-b border-line pb-2 pt-[max(8px,env(safe-area-inset-top))]">
+        <header className="grid grid-cols-[48px_1fr_100px] items-center border-b border-line pb-2 pt-[max(8px,env(safe-area-inset-top))]">
           <button ref={openerRef} type="button" aria-label="メニューを開く" aria-expanded={open} aria-controls="site-drawer" onClick={() => setOpen(true)} className="grid h-11 w-11 place-items-center rounded-xl hover:bg-tint"><Icon name="menu" /></button>
           <Link href="/" className="text-center font-serif text-[22px] font-bold tracking-[.24em] text-ink">PLAYCE</Link>
-          <Link href="/" aria-label="カレンダーへ戻る" className="grid h-11 w-11 place-items-center rounded-xl hover:bg-tint"><Icon name="calendar" /></Link>
+          <div className="flex justify-end">
+            <MessageEntry pathname={pathname} />
+            <Link href="/" aria-label="カレンダーへ戻る" className="grid h-11 w-11 place-items-center rounded-xl hover:bg-tint"><Icon name="calendar" /></Link>
+          </div>
         </header>
         <div className="flex-1">{children}</div>
       </div>
@@ -86,6 +90,29 @@ function MenuLink({ item, current, muted, onPick }: { item: MenuItem; current: b
       {item.label}
       {item.badge && <span className="rounded-full bg-line px-2.5 py-0.5 font-sans text-xs text-soft">{item.badge}</span>}
       {item.ready === false && <span className="ml-auto font-sans text-[11px] text-soft">準備中</span>}
+    </Link>
+  );
+}
+
+// 吹き出しアイコン(メッセージ入口)。件数は本人のブラウザ/主催者セッションにだけ返るAPI(private, no-store)から取る。
+// 0件でもアイコンは出す(連絡の入口が分かるように)。件数が0のときはバッジを出さない。
+function MessageEntry({ pathname }: { pathname: string }) {
+  const [badge, setBadge] = useState<Badge | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetch("/api/messages/badge", { cache: "no-store", credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null)).then((b) => { if (alive && b && typeof b.count === "number" && (b.kind === "admin" || b.kind === "member")) setBadge(b); }).catch(() => {});
+    load();
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { alive = false; document.removeEventListener("visibilitychange", onVis); };
+  }, [pathname]);
+  const b: Badge = badge ?? { kind: "member", count: 0, href: "/contact" };
+  const label = badgeLabel(b);
+  return (
+    <Link href={b.href} aria-label={label} title={b.kind === "admin" ? "メッセージ" : "主催者への連絡"} data-testid="message-entry" className="relative grid h-11 w-11 place-items-center rounded-xl hover:bg-tint">
+      <Icon name="chat" />
+      {b.count > 0 && <span data-testid="message-badge" aria-hidden="true" className="absolute right-0.5 top-0.5 grid min-h-[18px] min-w-[18px] place-items-center rounded-full bg-[#c62839] px-1 text-[11px] font-bold leading-none text-white">{b.count > 99 ? "99+" : b.count}</span>}
     </Link>
   );
 }
