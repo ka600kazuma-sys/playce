@@ -4,7 +4,7 @@ import { getThreadByToken } from "@/lib/repo/messages";
 import { allow, requestIp } from "@/lib/repo/ratelimit";
 import { newFormToken } from "@/lib/repo/formtoken";
 import { THREAD_STATUS_LABEL, MAX_BODY } from "@/lib/domain/messages";
-import { dateText, timeText } from "@/lib/format";
+import { ThreadBubbles } from "@/components/ThreadBubbles";
 import { replyAction } from "../../actions";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,6 @@ export default async function ThreadPage({ params, searchParams }: { params: Pro
   if (!data) notFound();
   const { thread, posts } = data;
   const formToken = newFormToken();
-  const stamp = (n: number) => `${dateText(new Date(n).toISOString())} ${timeText(new Date(n).toISOString())}`;
   return (
     <main className="mx-auto max-w-2xl space-y-4 py-4">
       <Link href="/contact" className="text-sm">← 主催者への連絡</Link>
@@ -29,14 +28,7 @@ export default async function ThreadPage({ params, searchParams }: { params: Pro
       {sp.new && <p className="rounded border border-line p-3 text-sm">送信しました。<strong>このページのURLをブックマーク</strong>してください。返信はここに表示されます(通知はありません)。他の人に共有しないでください。</p>}
       {sp.sent && <p className="rounded border border-line p-3 text-sm">送信しました。</p>}
       {sp.err && <p role="alert" className="rounded border border-red-400 p-3 text-sm">{sp.err}</p>}
-      <ul className="space-y-2">
-        {posts.map((p) => (
-          <li key={p.id} className={`rounded-2xl border p-3 ${p.from === "organizer" ? "border-blue bg-tint" : "border-line"}`}>
-            <div className="text-xs text-soft">{p.from === "organizer" ? "主催者" : "あなた"} ・ {stamp(p.at)}</div>
-            <p className="mt-1 whitespace-pre-wrap break-words">{p.body}</p>
-          </li>
-        ))}
-      </ul>
+      <ThreadBubbles posts={posts} participantLabel="あなた" organizerLabel="主催者" />
       <form action={replyAction.bind(null, token)} className="space-y-2 rounded-2xl border border-line p-3">
         <input type="hidden" name="_t" value={formToken} />
         <div aria-hidden="true" style={{ position: "absolute", left: "-10000px" }}><label>ウェブサイト<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
