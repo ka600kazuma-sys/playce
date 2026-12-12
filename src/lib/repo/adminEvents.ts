@@ -1,8 +1,12 @@
 import "server-only";
 import { db } from "@/lib/firebase/admin";
 import { deletionBlock, eventSchema, type DeletionInfo, type EventInput, type PublicEvent } from "@/lib/domain/events";
+import { shouldNotifyNewEvent } from "@/lib/domain/push";
+import { notifyNewEvents } from "@/lib/repo/push";
 import { RECONFIRM_STATUSES, needsReconfirm } from "@/lib/domain/registration";
 
+// 通知の送信は、保存の応答を待たせすぎない(最大6秒)。超えた分は、送信が続いても待たない(履歴で確認できる)。
+const notifyWithin = (p: Promise<void>) => Promise.race([p.catch(() => {}), new Promise<void>((r) => setTimeout(r, 6000).unref?.())]);
 const col = () => db().collection("events");
 const validId = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
@@ -44,13 +48,18 @@ export async function createEvents(inputs: EventInput[], by: string): Promise<st
   const batch = db().batch();
   const ids: string[] = [];
   const at = Date.now();
+  const fresh: { id: string; sport: string; venue: string; startAt: string }[] = [];
   for (const input of inputs) {
     const ref = col().doc();
     ids.push(ref.id);
-    batch.set(ref, input);
+    // 公開で作った開催は、通知の判断済みの印を付ける(下の通知とは別に、のちの編集で再通知されないように)。
+    const notify = shouldNotifyNewEvent({ prevStatus: null, nextStatus: input.status, pushNotifiedAt: null, everPublished: false, endAt: input.endAt, now: at });
+    if (notify) fresh.push({ id: ref.id, sport: input.sport, venue: input.venue, startAt: input.startAt });
+    batch.set(ref, notify || input.status === "published" ? { ...input, pushNotifiedAt: at } : input);
     batch.set(ref.collection("history").doc(), { at, by, action: "create", changes: {} });
   }
   await batch.commit();
+  if (fresh.length > 0) await notifyWithin(notifyNewEvents(fresh, by)); // 失敗しても作成は成功のまま(中で記録のみ)
   return ids;
 }
 
@@ -59,19 +68,35 @@ export async function createEvents(inputs: EventInput[], by: string): Promise<st
 export async function updateEvent(id: string, input: EventInput, by: string): Promise<"ok" | "not_found"> {
   if (!validId(id)) return "not_found";
   const ref = col().doc(id);
-  return db().runTransaction(async (tx) => {
+  let notify: { id: string; sport: string; venue: string; startAt: string } | null = null;
+  const r = await db().runTransaction(async (tx) => {
+    notify = null; // トランザクションが再試行されても、判断は毎回やり直す
     const cur = await tx.get(ref);
     const p = cur.exists ? eventSchema.safeParse(cur.data()) : null;
-    if (!p?.success) return "not_found";
+    if (!p?.success) return "not_found" as const;
     const changes = diff(p.data, input);
-    if (Object.keys(changes).length === 0) return "ok";
+    if (Object.keys(changes).length === 0) return "ok" as const;
     const reschedule = needsReconfirm(p.data.startAt, input.startAt);
     const targets = reschedule ? (await tx.get(ref.collection("registrations"))).docs.filter((d) => RECONFIRM_STATUSES.includes((d.data() as { status: never }).status)) : [];
-    tx.set(ref, input);
+    // 通知の判断済みの印(スキーマには含まれないため、元の文書から引き継ぐ)。
+    const prevNotified = (cur.data() as { pushNotifiedAt?: number }).pushNotifiedAt;
+    const firstPublish = input.status === "published" && p.data.status !== "published" && !prevNotified;
+    let stamp: number | undefined = prevNotified;
+    if (firstPublish) {
+      // 以前に一度でも公開されていたか(履歴)。調べられないときは安全側(通知しない)。
+      let everPublished = true;
+      try { everPublished = !(await tx.get(ref.collection("history").where("changes.status.from", "==", "published").limit(1))).empty; } catch { /* 通知しない */ }
+      const now = Date.now();
+      if (shouldNotifyNewEvent({ prevStatus: p.data.status, nextStatus: input.status, pushNotifiedAt: prevNotified, everPublished, endAt: input.endAt, now })) notify = { id, sport: input.sport, venue: input.venue, startAt: input.startAt };
+      stamp = now; // 通知する・しないにかかわらず、この判断は一度きり(同時の保存でも、先に確定した方だけが通知する)
+    }
+    tx.set(ref, stamp ? { ...input, pushNotifiedAt: stamp } : input);
     for (const d of targets) tx.update(d.ref, { reconfirm: true, updatedAt: Date.now() });
     tx.set(ref.collection("history").doc(), { at: Date.now(), by, action: changes.status ? "status" : "update", changes, ...(reschedule ? { reconfirmRequested: targets.length } : {}) });
-    return "ok";
+    return "ok" as const;
   });
+  if (r === "ok" && notify) await notifyWithin(notifyNewEvents([notify], by)); // 保存はすでに確定済み。通知の失敗は保存に影響しない
+  return r;
 }
 
 // ---- 削除(管理者専用。呼び出し側で requireAdmin() を済ませること) ----

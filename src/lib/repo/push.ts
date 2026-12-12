@@ -3,7 +3,7 @@ import { db } from "@/lib/firebase/admin";
 import { sendToTokens } from "@/lib/firebase/messaging";
 import { fingerprint } from "@/lib/domain/password";
 import { hashSecret } from "@/lib/domain/registration";
-import { PUSH_DEFAULT_URL, PUSH_MAX_DEVICES, applicantIds, chunk, isPushToken, isUpcomingTarget, pushMessageProblem, resolveRecipients, shouldPrune, type PushMessage, type PushTarget, type SubscriptionRow } from "@/lib/domain/push";
+import { PUSH_DEFAULT_URL, PUSH_MAX_DEVICES, applicantIds, chunk, newEventMessage, isPushToken, isUpcomingTarget, pushMessageProblem, resolveRecipients, shouldPrune, type PushMessage, type PushTarget, type SubscriptionRow } from "@/lib/domain/push";
 import { listPublicEvents } from "@/lib/repo/events";
 
 // pushSubscriptions/{トークンのハッシュ}: { memberId, sessionId, token, createdAt, updatedAt }。1会員で複数端末。
@@ -93,7 +93,7 @@ export async function resolveAudience(target: PushTarget, now = Date.now()) {
 export type SendResult = { result: "ok"; targetCount: number; successCount: number; failureCount: number } | { result: "invalid" | "no_event" | "duplicate" | "empty" };
 
 // sendId は送信画面ごとに発行する冪等性キー。二度押し・再送で、同じ通知を2回送らない。
-export async function sendPush(input: PushMessage & { sendId: string; target: PushTarget; by: string }, now = Date.now()): Promise<SendResult> {
+export async function sendPush(input: PushMessage & { sendId: string; target: PushTarget; by: string; url?: string; auto?: string }, now = Date.now()): Promise<SendResult> {
   if (!/^[A-Za-z0-9-]{16,64}$/.test(input.sendId) || pushMessageProblem(input)) return { result: "invalid" };
   const audience = await resolveAudience(input.target, now);
   if (!audience) return { result: "no_event" };
@@ -101,10 +101,11 @@ export async function sendPush(input: PushMessage & { sendId: string; target: Pu
   for (const s of stale) await deleteIfUnchanged(s.id, s.updatedAt); // ログアウト・引き継ぎ・削除済みの端末の購読は、ここで片付ける
   if (targets.length === 0) return { result: "empty" };
   const title = input.title.trim(), body = input.body.trim();
+  const url = input.url && /^\/(?!\/)[A-Za-z0-9/_-]*$/.test(input.url) ? input.url : PUSH_DEFAULT_URL; // 同じサイト内の道筋だけ
   const ref = sends().doc(input.sendId);
   const fresh = await db().runTransaction(async (tx) => {
     if ((await tx.get(ref)).exists) return false;
-    tx.create(ref, { at: now, by: input.by, title, body, targetType: input.target.type, eventId: input.target.type === "event" ? input.target.eventId : null, eventTitle, memberCount: members, targetCount: targets.length, successCount: 0, failureCount: 0, prunedCount: 0, errorCodes: [], status: "sending" });
+    tx.create(ref, { at: now, by: input.by, title, body, auto: input.auto ?? null, targetType: input.target.type, eventId: input.target.type === "event" ? input.target.eventId : null, eventTitle, memberCount: members, targetCount: targets.length, successCount: 0, failureCount: 0, prunedCount: 0, errorCodes: [], status: "sending" });
     return true;
   });
   if (!fresh) return { result: "duplicate" };
@@ -113,7 +114,7 @@ export async function sendPush(input: PushMessage & { sendId: string; target: Pu
   const errorCodes = new Set<string>();
   for (const part of chunk(targets)) {
     let outcomes;
-    try { outcomes = await sendToTokens(part.map((s) => s.token), { title, body, url: PUSH_DEFAULT_URL }); }
+    try { outcomes = await sendToTokens(part.map((s) => s.token), { title, body, url }); }
     catch (e) { console.error("push send error", (e as { code?: string }).code ?? "unknown"); outcomes = part.map(() => ({ ok: false, code: (e as { code?: string }).code ?? "unknown" })); }
     for (const [i, s] of part.entries()) {
       const o = outcomes[i];
@@ -129,8 +130,19 @@ export async function sendPush(input: PushMessage & { sendId: string; target: Pu
   return { result: "ok", targetCount: targets.length, successCount, failureCount };
 }
 
-export type PushSendRecord = { id: string; at: number; title: string; body: string; targetType: "all" | "event"; eventId: string | null; eventTitle: string | null; memberCount: number; targetCount: number; successCount: number; failureCount: number; errorCodes: string[]; status: "sending" | "done" };
+export type PushSendRecord = { id: string; at: number; auto?: string | null; title: string; body: string; targetType: "all" | "event"; eventId: string | null; eventTitle: string | null; memberCount: number; targetCount: number; successCount: number; failureCount: number; errorCodes: string[]; status: "sending" | "done" };
 export async function listPushSends(): Promise<PushSendRecord[]> {
   const snap = await sends().orderBy("at", "desc").limit(30).get();
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PushSendRecord, "id">) }));
+}
+
+// 新しい開催の自動通知(最良努力)。呼び出し側(開催の保存)は、失敗しても保存を失敗させないこと。
+// 送信IDを開催から決めるため、同じ開催では二重に送られない(sendPush の冪等性)。履歴には auto: "new-event" が残る。
+export async function notifyNewEvents(events: { id: string; sport: string; venue: string; startAt: string }[], by: string): Promise<void> {
+  const m = newEventMessage(events);
+  if (!m) return;
+  const key = [...events.map((e) => e.id)].sort().join(",");
+  const sendId = `auto-ev-${hashSecret(key).slice(0, 32)}`;
+  try { await sendPush({ sendId, target: { type: "all" }, title: m.title, body: m.body, url: m.url, by, auto: "new-event" }); }
+  catch (e) { console.error("new event push failed", (e as { code?: string }).code ?? "unknown"); } // 内容・トークンは記録しない
 }
