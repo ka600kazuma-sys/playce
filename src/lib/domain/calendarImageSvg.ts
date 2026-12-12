@@ -1,26 +1,26 @@
 // 月間カレンダー画像のSVG生成(純粋関数)。ブラウザ(canvasでPNG化)とテスト/サンプル生成(sharp)で同じ文字列を使う。
 // 外部画像・Webフォントは使わない。日本語は端末の標準フォント(iOS: ヒラギノ角ゴ)で描く。
-import { COMPACT_GAP, COMPACT_ROW_H, buildCalendarModel, ellipsize, layoutDay, wrapVenue, type CalendarModel, type DayEvent, type ImgEvent } from "./calendarImage.ts";
+import { COMPACT_GAP, COMPACT_ROW_H, buildCalendarModel, ellipsize, layoutDay, textWidth, wrapVenue, type CalendarModel, type DayEvent, type ImgEvent } from "./calendarImage.ts";
+
+import { HEADER, FOOTER } from "./calendarImageArtwork.ts";
 
 export const IMG_W = 1920, IMG_H = 1280;
 const FONT = `'Hiragino Sans','Hiragino Kaku Gothic ProN','Noto Sans JP','Yu Gothic','Meiryo',sans-serif`;
-const LATIN = `'Avenir Next','Helvetica Neue',Arial,'Hiragino Sans',sans-serif`;
-const NAVY = "#0f2750", BLUE = "#1b73e8", SUN = "#e1202f", SAT = "#1b73e8", LINE = "#d3dcee";
+const LATIN = `Arial,'Helvetica Neue','Hiragino Sans',sans-serif`;
+const DATES = `Verdana,Arial,sans-serif`;
+const NAVY = "#0d1b36", BLUE = "#1675c5", SUN = "#ca1820", SAT = "#126ebc", LINE = "#ccd2df";
 const EN = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"];
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const esc = (s: string) => s.replace(/[^\u0009\u000a\u000d\u0020-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/gu, "\ufffd").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const n = (v: number) => Math.round(v * 100) / 100;
 
 // ---- 小さな図形 ----
-function shuttle(x: number, y: number, size: number, rot = 35, ink = NAVY): string {
-  const s = size / 100;
-  return `<g transform="translate(${n(x)} ${n(y)}) rotate(${rot}) scale(${n(s)}) translate(-50 -50)">
-<path d="M38 74 L14 14 Q50 2 86 14 L62 74 Z" fill="#fff" stroke="${ink}" stroke-width="3.5" stroke-linejoin="round"/>
-<path d="M26 40 Q50 48 74 40 M32 58 Q50 64 68 58" fill="none" stroke="#9db8dd" stroke-width="2.5"/>
-<path d="M30 74 L24 12 M42 74 L37 9 M54 74 L50 8 M66 74 L63 9 M72 74 L76 12" stroke="#9db8dd" stroke-width="2.2" fill="none"/>
-<path d="M14 14 Q50 2 86 14" fill="none" stroke="${BLUE}" stroke-width="5" stroke-linecap="round"/>
-<ellipse cx="50" cy="82" rx="14" ry="11" fill="#f1ede4" stroke="${ink}" stroke-width="3.5"/>
+function shuttle(x: number, y: number, size: number): string {
+  return `<g transform="translate(${n(x - size / 2)} ${n(y - size / 2)}) scale(${n(size / 28)})" fill="#eef7ff" stroke="${NAVY}" stroke-width="1.35" stroke-linejoin="round">
+<path d="M4 19 L10 3 Q13 -1 16 3 Q20 0 22 5 Q26 4 26 9 Q30 12 26 15 L10 24 Z"/>
+<path d="M7 20 L16 3 M8 21 L22 5 M9 22 L26 9 M6 16 L13 21" fill="none"/>
+<circle cx="5.5" cy="22.5" r="4"/>
 </g>`;
 }
 function volley(x: number, y: number, size: number, id: string): string {
@@ -35,58 +35,63 @@ const pinIcon = (x: number, y: number, k: number, c = BLUE) => `<g transform="tr
 const clockIcon = (x: number, y: number, k: number, c = BLUE) => `<g transform="translate(${n(x)} ${n(y)}) scale(${n(k)})"><circle r="10" fill="none" stroke="${c}" stroke-width="3"/><path d="M0 -5 V0 L4 3" fill="none" stroke="${c}" stroke-width="2.6" stroke-linecap="round"/></g>`;
 function sportIcon(sport: string, cx: number, cy: number, size: number, uid: string): string {
   if (sport === "volleyball") return volley(cx, cy, size, `vb${uid}`);
-  if (sport === "badminton") return shuttle(cx, cy, size, 35);
+  if (sport === "badminton") return shuttle(cx, cy, size);
   return `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(size / 2.4)}" fill="${BLUE}"/>`;
 }
 
 const shortSport = (e: DayEvent) => (e.sport === "badminton" ? "バド" : e.sport === "volleyball" ? "バレー" : "他");
 // ---- カード ----
-const CARD_FILL = "#d5e7fb", CARD_STROKE = "#bcd6f3";
-function card(x: number, y: number, w: number, h: number) { return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="14" fill="${CARD_FILL}" stroke="${CARD_STROKE}" stroke-width="1.5"/>`; }
-
-// 詳細カードの高さ(倍率k=1のとき)。会場の行数で変わる。
-const fullHeight = (venueLines: number) => 10 + 32 + 8 + venueLines * 21 + 8 + 26 + 10;
-
-function fullCard(e: DayEvent, x: number, y: number, w: number, availH: number, uid: string): string {
-  const venueLines = wrapVenue(e.venue, w - 12 - 36 - 8, 17, 2).length || 1;
-  const k = Math.min(1, availH / fullHeight(venueLines));
-  const px = (v: number) => v * k;
-  const lines = wrapVenue(e.venue, (w - 12 - 36 - 8) / k, 17, 2);
-  const h = fullHeight(lines.length) * k;
-  let cy = y + px(10);
-  let out = card(x, y, w, h);
-  out += sportIcon(e.sport, x + px(12) + px(15), cy + px(16), px(30), uid);
-  out += `<text x="${n(x + px(12 + 30 + 8))}" y="${n(cy + px(25))}" font-family="${FONT}" font-size="${n(px(25))}" font-weight="800" fill="${NAVY}">${esc(e.sportLabel)}</text>`;
-  cy += px(32 + 8);
-  out += pinIcon(x + px(12 + 9), cy + px(11), px(0.85));
-  lines.forEach((l, i) => { out += `<text x="${n(x + px(12 + 28))}" y="${n(cy + px(16) + i * px(21))}" font-family="${FONT}" font-size="${n(px(i === 0 && lines.length > 1 ? 17 : 17))}" font-weight="600" fill="${NAVY}">${esc(l)}</text>`; });
-  cy += px(lines.length * 21 + 8);
-  out += clockIcon(x + px(12 + 9), cy + px(13), px(0.95));
-  out += `<text x="${n(x + px(12 + 28))}" y="${n(cy + px(21))}" font-family="${LATIN}" font-size="${n(px(21))}" font-weight="700" fill="${NAVY}">${esc(e.time)}</text>`;
-  return out;
+const CARD_FILL = "url(#card)";
+function card(w: number, h: number, radius: number) {
+  return `<rect width="${n(w)}" height="${n(h)}" rx="${radius}" fill="${CARD_FILL}"/>`;
 }
 
-// 2件: 縮小カード(1行目=競技と時間、2行目=会場1行)
-function splitCard(e: DayEvent, x: number, y: number, w: number, h: number, uid: string): string {
-  const two = h >= 58;
-  let out = card(x, y, w, h);
-  const r1 = two ? y + h * 0.34 : y + h / 2;
-  out += sportIcon(e.sport, x + 22, r1, 24, uid);
-  out += `<text x="${n(x + 40)}" y="${n(r1 + 6)}" font-family="${FONT}" font-size="18" font-weight="800" fill="${NAVY}">${esc(shortSport(e))}</text>`;
-  out += `<text x="${n(x + w - 10)}" y="${n(r1 + 5)}" text-anchor="end" font-family="${LATIN}" font-size="15" font-weight="700" fill="${NAVY}">${esc(e.time.replace(/ /g, ""))}</text>`;
-  if (two) {
-    out += pinIcon(x + 20, y + h * 0.72, 0.62);
-    out += `<text x="${n(x + 34)}" y="${n(y + h * 0.72 + 5)}" font-family="${FONT}" font-size="14.5" font-weight="600" fill="${NAVY}">${esc(ellipsize(e.venue, w - 34 - 8, 14.5))}</text>`;
-  }
-  return out;
+const venueSize = (line: string, index: number, w: number) => index === 0 ? 14 : Math.min(12.5, (w - 49) / textWidth(line, 1));
+
+function fullCard(e: DayEvent, x: number, y: number, w: number, h: number, lines: string[], uid: string): string {
+  const fullH = 63 + lines.length * 13;
+  const k = Math.min(1, h / fullH);
+  const width = Math.max(
+    51 + textWidth(e.sportLabel, 19),
+    47 + textWidth(e.time, 17),
+    ...lines.map((line, i) => 49 + textWidth(line, venueSize(line, i, w))),
+  );
+  const timeY = 55 + lines.length * 13;
+  return `<g transform="translate(${n(x)} ${n(y)}) scale(${Math.floor(k * 1000) / 1000})">
+${card(Math.min(w, width), fullH, 13)}
+${sportIcon(e.sport, 21, 19, 27, uid)}
+<text x="43" y="26" font-size="19" font-weight="800">${esc(e.sportLabel)}</text>
+${lines.length ? pinIcon(18, 46, 0.73) : ""}
+${lines.map((line, i) => `<text x="40" y="${50 + i * 13}" font-size="${n(venueSize(line, i, w))}" font-weight="700">${esc(line)}</text>`).join("")}
+${clockIcon(19, timeY - 6, 0.78)}
+<text x="40" y="${timeY}" font-family="${LATIN}" font-size="17" font-weight="700">${esc(e.time)}</text>
+</g>`;
 }
 
-// 3件以上: 1行の簡易表示
-function compactRow(e: DayEvent, x: number, y: number, w: number, uid: string): string {
+function splitCard(e: DayEvent, x: number, y: number, maxW: number, h: number, uid: string): string {
+  const two = h >= 39 && e.venue.trim() !== "";
+  const r1 = two ? 13 : h / 2;
   const short = shortSport(e);
-  return card(x, y, w, COMPACT_ROW_H) + sportIcon(e.sport, x + 18, y + COMPACT_ROW_H / 2, 20, uid)
-    + `<text x="${n(x + 34)}" y="${n(y + 19.5)}" font-family="${FONT}" font-size="16" font-weight="800" fill="${NAVY}">${esc(short)}</text>`
-    + `<text x="${n(x + w - 10)}" y="${n(y + 19.5)}" text-anchor="end" font-family="${LATIN}" font-size="15" font-weight="700" fill="${NAVY}">${esc(e.startTime)}〜</text>`;
+  const headingWidth = 43 + textWidth(short, 13) + textWidth(e.time, 11);
+  const venueWidth = two ? 32 + textWidth(e.venue, 11) : 0;
+  const w = Math.min(maxW, Math.max(headingWidth, venueWidth));
+  const venue = two ? ellipsize(e.venue, w - 32, 11) : "";
+  return `<g transform="translate(${n(x)} ${n(y)})">
+${card(w, h, 8)}
+${sportIcon(e.sport, 15, r1, 17, uid)}
+<text x="27" y="${n(r1 + 4)}" font-size="13" font-weight="700">${esc(short)}</text>
+<text x="${n(w - 8)}" y="${n(r1 + 4)}" text-anchor="end" font-family="${LATIN}" font-size="11" font-weight="700">${esc(e.time)}</text>
+${two ? pinIcon(14, 28, 0.45) + `<text x="24" y="33" font-size="11" font-weight="650">${esc(venue)}</text>` : ""}
+</g>`;
+}
+
+function compactRow(e: DayEvent, x: number, y: number, uid: string): string {
+  return `<g transform="translate(${n(x)} ${n(y)})">
+${card(112, COMPACT_ROW_H, 6)}
+${sportIcon(e.sport, 12, COMPACT_ROW_H / 2, 14, uid)}
+<text x="24" y="14" font-size="11" font-weight="700">${esc(shortSport(e))}</text>
+<text x="104" y="14" text-anchor="end" font-family="${LATIN}" font-size="11" font-weight="700">${esc(e.startTime)}〜</text>
+</g>`;
 }
 
 // ---- 全体 ----
@@ -96,97 +101,86 @@ export function renderCalendarSvg(year: number, month: number, events: ImgEvent[
 
 export function renderModelSvg(model: CalendarModel): string {
   const { year, month, weeks } = model;
-  const M = 28, GX = M, GW = IMG_W - 2 * M, WDY = 188, WDH = 50, GY = WDY + WDH, GB = 1176;
-  const rows = weeks.length, cw = GW / 7, rh = (GB - GY) / rows;
-  const dateH = rows > 5 ? 40 : 48;
+  // The five-week layout follows the reference's grid boundaries.
+  const columns = [19, 197, 385, 567, 752, 935, 1122, 1303];
+  const top = 123, firstDay = 161, bottom = 800;
+  const rows = weeks.length === 5 ? [161, 305, 441, 568, 692, 800]
+    : Array.from({ length: weeks.length + 1 }, (_, i) => firstDay + (bottom - firstDay) * i / weeks.length);
   let uid = 0;
   const body: string[] = [];
 
-  // 背景
-  body.push(`<rect width="${IMG_W}" height="${IMG_H}" fill="url(#bg)"/>`);
+  body.push('<rect width="1320" height="862" fill="url(#bg)"/>');
   body.push(header(year, month));
-
-  // 枠(角丸)と曜日行
-  body.push(`<rect x="${GX}" y="${WDY}" width="${GW}" height="${GB - WDY}" rx="20" fill="#fff" stroke="#c9d6ea" stroke-width="2"/>`);
-  body.push(`<g clip-path="url(#gridclip)">`);
-  WD.forEach((w, i) => {
-    const bg = i === 0 ? "#fbd9dc" : i === 6 ? "#cfe3fb" : "#eceef2", fg = i === 0 ? SUN : i === 6 ? SAT : "#1c2f55";
-    body.push(`<rect x="${n(GX + i * cw)}" y="${WDY}" width="${n(cw)}" height="${WDH}" fill="${bg}"/>`);
-    body.push(`<text x="${n(GX + i * cw + cw / 2)}" y="${WDY + 35}" text-anchor="middle" font-family="${FONT}" font-size="27" font-weight="800" fill="${fg}">${w}</text>`);
+  body.push('<rect x="19" y="123" width="1284" height="677" rx="17" fill="url(#paper)"/>');
+  body.push('<g clip-path="url(#gridclip)">');
+  WD.forEach((day, i) => {
+    const x = columns[i], width = columns[i + 1] - x;
+    const bg = i === 0 ? "#f8dadd" : i === 6 ? "#cee6fc" : "#eceef2";
+    const fg = i === 0 ? SUN : i === 6 ? SAT : NAVY;
+    body.push(`<rect x="${x}" y="${top}" width="${width}" height="${firstDay - top}" fill="${bg}"/>`);
+    body.push(`<text x="${x + width / 2}" y="150" text-anchor="middle" font-size="22" font-weight="800" fill="${fg}">${day}</text>`);
   });
-  // 罫線
-  for (let r = 1; r < rows; r++) body.push(`<path d="M${GX} ${n(GY + r * rh)} H${GX + GW}" stroke="${LINE}" stroke-width="2"/>`);
-  for (let c = 1; c < 7; c++) body.push(`<path d="M${n(GX + c * cw)} ${WDY} V${GB}" stroke="${LINE}" stroke-width="2"/>`);
+  for (const y of rows.slice(0, -1)) body.push(`<path d="M19 ${n(y)} H1303" stroke="${LINE}" stroke-width=".8"/>`);
+  for (const x of columns.slice(1, -1)) body.push(`<path d="M${x} ${top} V${bottom}" stroke="${LINE}"/>`);
 
   weeks.forEach((week, r) => week.forEach((cell) => {
-    const x0 = GX + cell.col * cw, y0 = GY + r * rh;
-    const adj = !cell.inMonth;
-    const col = cell.col === 0 ? (adj ? "#f1a3aa" : SUN) : cell.col === 6 ? (adj ? "#a6c9f3" : SAT) : adj ? "#b9c0cd" : NAVY;
-    body.push(`<text x="${n(x0 + 16)}" y="${n(y0 + dateH - 10)}" font-family="${LATIN}" font-size="${rows > 5 ? 32 : 36}" font-weight="700" fill="${col}">${cell.day}</text>`);
+    const x = columns[cell.col], y = rows[r];
+    const color = cell.col === 0 ? SUN : cell.col === 6 ? SAT : NAVY;
+    body.push(`<text x="${x + 15}" y="${n(y + 32)}" font-family="${DATES}" font-size="25" font-weight="700" fill="${color}" opacity="${cell.inMonth ? 1 : .32}">${cell.day}</text>`);
     if (!cell.events.length) return;
-    const ax = x0 + 8, aw = cw - 16, ay = y0 + dateH, ah = rh - dateH - 7;
-    const full = fullHeight(wrapVenue(cell.events[0].venue, aw - 12 - 36 - 8, 17, 2).length || 1);
-    const lay = layoutDay(cell.events.length, ah, full);
-    if (lay.mode === "full") body.push(fullCard(cell.events[0], ax, ay, aw, ah, `${uid++}`));
-    else if (lay.mode === "split") {
-      const h = (ah - COMPACT_GAP) / lay.shown;
-      for (let i = 0; i < lay.shown; i++) body.push(splitCard(cell.events[i], ax, ay + i * (h + COMPACT_GAP), aw, h, `${uid++}`));
-    } else {
-      for (let i = 0; i < lay.shown; i++) body.push(compactRow(cell.events[i], ax, ay + i * (COMPACT_ROW_H + COMPACT_GAP), aw, `${uid++}`));
-      if (lay.more > 0) {
-        const y = ay + lay.shown * (COMPACT_ROW_H + COMPACT_GAP);
-        body.push(`<rect x="${n(ax)}" y="${n(y)}" width="${n(aw)}" height="${COMPACT_ROW_H}" rx="14" fill="#fff" stroke="${CARD_STROKE}" stroke-width="1.5"/><text x="${n(ax + aw / 2)}" y="${n(y + 19.5)}" text-anchor="middle" font-family="${FONT}" font-size="16" font-weight="800" fill="${BLUE}">他${lay.more}件</text>`);
+
+    const ax = x + 7, ay = y + 37, w = columns[cell.col + 1] - x - 12, h = rows[r + 1] - ay - 2;
+    const event = cell.events[0];
+    let lines = wrapVenue(event.venue, w - 49, 14, 3);
+    // Keep type larger in short rows when the secondary venue detail can fit on one line.
+    if (lines.length === 3 && h < 96 && !lines[2].endsWith("…")) {
+      const detail = lines.slice(1).join(" ");
+      if (venueSize(detail, 1, w) >= 10.5) lines = [lines[0], detail];
+    }
+    const layout = layoutDay(cell.events.length, h, 63 + lines.length * 13);
+    if (layout.mode === "full") {
+      body.push(fullCard(event, ax, ay, w, h, lines, String(uid++)));
+    } else if (layout.mode === "split") {
+      const height = Math.min(44, (h - (layout.shown - 1) * COMPACT_GAP) / layout.shown);
+      for (let i = 0; i < layout.shown; i++) {
+        body.push(splitCard(cell.events[i], ax, ay + i * (height + COMPACT_GAP), w, height, String(uid++)));
+      }
+    } else if (layout.mode === "compact") {
+      for (let i = 0; i < layout.shown; i++) {
+        body.push(compactRow(cell.events[i], ax, ay + i * (COMPACT_ROW_H + COMPACT_GAP), String(uid++)));
+      }
+      if (layout.more) {
+        const labelY = ay + layout.shown * (COMPACT_ROW_H + COMPACT_GAP);
+        body.push(`<text x="${ax + 8}" y="${n(labelY + 14)}" font-size="11" font-weight="700" fill="${BLUE}">他${layout.more}件</text>`);
       }
     }
   }));
-  body.push(`</g>`);
-  body.push(footer());
+  body.push('</g><rect x="19" y="123" width="1284" height="677" rx="17" fill="none" stroke="#cbd6e2"/>');
+  body.push(artwork(FOOTER, 0, 809, 1320, 53));
+  body.push(`<text x="179" y="845" font-family="${LATIN}" font-size="8" font-weight="700" letter-spacing="4" fill="#e7effb">BADMINTON / VOLLEYBALL</text>`);
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${IMG_W}" height="${IMG_H}" viewBox="0 0 ${IMG_W} ${IMG_H}">
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${IMG_W}" height="${IMG_H}" viewBox="0 0 1320 862" preserveAspectRatio="none" font-family="${FONT}" fill="${NAVY}">
 <defs>
-<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f8fd"/><stop offset="1" stop-color="#e3eefa"/></linearGradient>
-<linearGradient id="hd" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f3f8fe"/><stop offset=".55" stop-color="#e4eefa"/><stop offset="1" stop-color="#bcd3ea"/></linearGradient>
-<linearGradient id="navy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d2f66"/><stop offset="1" stop-color="#071c3e"/></linearGradient>
-<linearGradient id="ft" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#06193a"/><stop offset=".5" stop-color="#0a2c62"/><stop offset="1" stop-color="#1459b0"/></linearGradient>
-<filter id="blur" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="14"/></filter>
-<clipPath id="gridclip"><rect x="${GX}" y="${WDY}" width="${GW}" height="${GB - WDY}" rx="20"/></clipPath>
+<linearGradient id="bg" x2=".05" y2="1"><stop stop-color="#d6e8f8"/><stop offset=".15" stop-color="#f1f9fc"/><stop offset="1" stop-color="#e7f5fc"/></linearGradient>
+<linearGradient id="paper" x2=".9" y2="1"><stop stop-color="#f8f9fc"/><stop offset=".6" stop-color="#fbfbfd"/><stop offset="1" stop-color="#f6f8fc"/></linearGradient>
+<linearGradient id="card" x2="1" y2="1"><stop stop-color="#e4effc"/><stop offset="1" stop-color="#d7e9fa"/></linearGradient>
+<linearGradient id="navy" x2=".1" y2="1"><stop stop-color="#063a6d"/><stop offset=".55" stop-color="#05264e"/><stop offset="1" stop-color="#021d3b"/></linearGradient>
+<clipPath id="gridclip"><rect x="19" y="123" width="1284" height="677" rx="17"/></clipPath>
 </defs>
 ${body.join("\n")}
 </svg>`;
 }
 
-function header(year: number, month: number): string {
-  return `<g>
-<rect width="${IMG_W}" height="184" fill="url(#hd)"/>
-<g filter="url(#blur)" opacity=".75"><ellipse cx="1500" cy="40" rx="190" ry="60" fill="#ffffff"/><ellipse cx="1750" cy="120" rx="150" ry="36" fill="#9cc0e6"/><rect x="1380" y="10" width="520" height="40" fill="#7fa8d6" opacity=".6"/><ellipse cx="1100" cy="150" rx="260" ry="30" fill="#ffffff"/></g>
-<path d="M1260 150 Q1500 120 1920 150 M1260 175 Q1560 140 1920 172" fill="none" stroke="#fff" stroke-width="3" opacity=".7"/>
-${shuttle(1490, 96, 120, 28)}
-<g transform="translate(1800 20) rotate(-18)"><ellipse rx="200" ry="150" fill="none" stroke="#1b2a44" stroke-width="12"/><ellipse rx="188" ry="138" fill="rgba(255,255,255,.12)" stroke="#6b7c99" stroke-width="2"/>
-<path d="M-170 -60 H170 M-190 0 H190 M-170 60 H170 M-120 -110 V110 M-60 -130 V130 M0 -138 V138 M60 -130 V130 M120 -110 V110" stroke="#aebbd1" stroke-width="1.6" opacity=".7"/></g>
-<text x="1745" y="106" transform="rotate(-18 1745 106)" font-family="'Snell Roundhand','Brush Script MT','Hiragino Sans',cursive" font-style="italic" font-size="46" font-weight="700" fill="#fff" stroke="#1b2a44" stroke-width="1" paint-order="stroke">Let's</text>
-<text x="1775" y="150" transform="rotate(-18 1775 150)" font-family="'Snell Roundhand','Brush Script MT','Hiragino Sans',cursive" font-style="italic" font-size="46" font-weight="700" fill="#fff" stroke="#1b2a44" stroke-width="1" paint-order="stroke">Play!</text>
-<path d="M28 -40 H590 a24 24 0 0 1 24 24 V120 a24 24 0 0 1 -24 24 H52 a24 24 0 0 1 -24 -24 Z" fill="url(#navy)"/>
-<text x="62" y="48" font-family="${LATIN}" font-size="38" font-weight="800" fill="#fff">${year}年</text>
-<text x="300" y="120" font-family="${FONT}" font-size="104" font-weight="800" fill="#fff" textLength="${month >= 10 ? 236 : 150}" lengthAdjust="spacingAndGlyphs">${month}月</text>
-<text x="62" y="126" font-family="${LATIN}" font-size="21" font-weight="700" fill="#fff" letter-spacing="3.6">${EN[month - 1]} ${year}</text>
-${shuttle(692, 88, 108, 30)}
-<text x="786" y="104" font-family="${LATIN}" font-size="92" font-weight="800" fill="${NAVY}" textLength="400" lengthAdjust="spacingAndGlyphs">PLAYCE</text>
-<path d="M790 118 Q980 132 1190 108" fill="none" stroke="${BLUE}" stroke-width="5" stroke-linecap="round" opacity=".8"/>
-<text x="790" y="148" font-family="${LATIN}" font-size="20" font-weight="700" fill="#1c2f55" letter-spacing="3" textLength="396" lengthAdjust="spacing">BADMINTON / VOLLEYBALL</text>
-${volley(1252, 76, 100, "vbh")}
-</g>`;
+function artwork(data: string, x: number, y: number, width: number, height: number): string {
+  return `<image x="${x}" y="${y}" width="${width}" height="${height}" xlink:href="${data}"/>`;
 }
 
-function footer(): string {
-  const y = 1196, h = IMG_H - y;
+function header(year: number, month: number): string {
   return `<g>
-<rect y="${y}" width="${IMG_W}" height="${h}" fill="url(#ft)"/>
-<g stroke="#fff" opacity=".28" stroke-width="3" fill="none"><path d="M1100 ${IMG_H} L1560 ${y + 20} L1920 ${y + 5}"/><path d="M1300 ${IMG_H} L1700 ${y + 40}"/><path d="M900 ${IMG_H} L1300 ${y + 30}"/></g>
-${shuttle(66, y + 42, 56, 30, "#fff").replace(/fill="#f1ede4"/, 'fill="#fff"')}
-<text x="116" y="${y + 40}" font-family="${LATIN}" font-size="31" font-weight="900" fill="#fff" letter-spacing="1">PLAYCE</text>
-<text x="118" y="${y + 60}" font-family="${LATIN}" font-size="10.5" font-weight="700" fill="#cfe0f7" letter-spacing="1.6">BADMINTON / VOLLEYBALL</text>
-<text x="330" y="${y + 52}" font-family="${LATIN}" font-size="15" font-weight="600" fill="#e8f0fb" letter-spacing="6">BADMINTON / VOLLEYBALL</text>
-<text x="790" y="${y + 52}" font-family="${LATIN}" font-size="15" font-weight="600" fill="#e8f0fb" letter-spacing="6">GOOD PEOPLE</text>
-<text x="1010" y="${y + 52}" font-family="${LATIN}" font-size="15" font-weight="600" fill="#e8f0fb" letter-spacing="6">GOOD TIME</text>
+${artwork(HEADER, 417, 0, 903, 123)}
+<rect x="18" y="-18" width="399" height="126" rx="17" fill="url(#navy)"/>
+<text x="57" y="36" font-family="${LATIN}" font-size="35" font-weight="700" fill="#f7fbff">${year}<tspan font-family="${FONT}" font-size="29">年</tspan></text>
+<text x="58" y="93" font-family="${LATIN}" font-size="15" font-weight="700" fill="#f7fbff" letter-spacing="3.6">${EN[month - 1]} ${year}</text>
+<text x="382" y="76" text-anchor="end" font-family="${LATIN}" font-size="94" font-weight="700" fill="#f7fbff">${month}<tspan dy="-3" font-family="${FONT}" font-size="63">月</tspan></text>
 </g>`;
 }

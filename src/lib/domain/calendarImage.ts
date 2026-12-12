@@ -23,14 +23,14 @@ export const calendarImageFileName = (y: number, m: number) => `playce-calendar-
 export function buildCalendarModel(year: number, month: number, events: ImgEvent[]): CalendarModel {
   const byDay = new Map<string, DayEvent[]>();
   for (const e of events) {
-    if (e.status !== "published") continue;
+    if (e.status !== "published" || !Number.isFinite(Date.parse(e.startAt)) || !Number.isFinite(Date.parse(e.endAt))) continue;
     const k = jstDayKey(e.startAt);
     const sport = e.sport === "badminton" || e.sport === "volleyball" ? e.sport : "other";
     const list = byDay.get(k) ?? [];
     list.push({ sport, sportLabel: LABEL[sport], venue: e.venue, time: timeRange(e.startAt, e.endAt), startTime: jstHm(e.startAt), startAt: e.startAt });
     byDay.set(k, list);
   }
-  for (const l of byDay.values()) l.sort((a, b) => a.startAt.localeCompare(b.startAt));
+  for (const l of byDay.values()) l.sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
 
   const prev = shiftYm(year, month, -1), next = shiftYm(year, month, 1);
   const prevDays = daysInMonth(prev.y, prev.m);
@@ -47,49 +47,65 @@ export function buildCalendarModel(year: number, month: number, events: ImgEvent
 }
 
 // --- 1日に複数イベントがあるときの表示ルール ---
-// 1件: 詳細カード(会場2行まで+時間)。 2件: 2枚の縮小カード(競技・時間・会場1行)。
+// 1件: 詳細カード(会場3行まで+時間)。 2件: 2枚の縮小カード(競技・時間・会場1行)。
 // 3件以上: 1行ずつの簡易表示。入りきらないときは最後の行を「他N件」にする。
 export type DayLayout = { mode: "none" | "full" | "split" | "compact"; shown: number; more: number };
 export const FULL_MIN_SCALE = 0.75; // 詳細カードを縮める下限(これ未満なら縮小カードにする)
-export const COMPACT_ROW_H = 28, COMPACT_GAP = 4, SPLIT_MIN_H = 44;
+export const COMPACT_ROW_H = 19, COMPACT_GAP = 3, SPLIT_MIN_H = 30;
 export function layoutDay(count: number, areaH: number, fullH: number): DayLayout {
   if (count <= 0) return { mode: "none", shown: 0, more: 0 };
   if (count === 1 && areaH >= fullH * FULL_MIN_SCALE) return { mode: "full", shown: 1, more: 0 };
-  if (count <= 2 && (areaH - COMPACT_GAP) / count >= SPLIT_MIN_H) return { mode: "split", shown: count, more: 0 };
-  const cap = Math.max(1, Math.floor((areaH + COMPACT_GAP) / (COMPACT_ROW_H + COMPACT_GAP)));
+  if (count <= 2 && (areaH - (count - 1) * COMPACT_GAP) / count >= SPLIT_MIN_H) return { mode: "split", shown: count, more: 0 };
+  const cap = Math.floor((areaH + COMPACT_GAP) / (COMPACT_ROW_H + COMPACT_GAP));
+  if (cap < 1) return { mode: "none", shown: 0, more: 0 };
   if (count <= cap) return { mode: "compact", shown: count, more: 0 };
   return { mode: "compact", shown: cap - 1, more: count - (cap - 1) };
 }
 
-// 文字幅の見積もり(全角=1em、半角=0.56em)。折り返し・省略に使う。
-export const textWidth = (s: string, px: number) => [...s].reduce((w, c) => w + (c.charCodeAt(0) < 0x250 || (c.charCodeAt(0) >= 0xff61 && c.charCodeAt(0) <= 0xff9f) ? 0.56 : 1) * px, 0);
+// Estimate glyph advances for the poster's bold system fonts.
+const glyphWidth = (c: string) => {
+  if (/\p{Mark}/u.test(c)) return 0;
+  if (/[ MWmw@%&]/.test(c)) return c === " " ? 0.34 : 1;
+  if (/[ilI1.,:;!'|()]/.test(c)) return 0.42;
+  if (/^[\x20-\x7e\uff61-\uff9f]$/.test(c)) return 0.68;
+  return 1;
+};
+export const textWidth = (s: string, px: number) => [...s].reduce((w, c) => w + glyphWidth(c) * px, 0);
 
-// 会場名を最大 maxLines 行に折り返す(空白・括弧の前で優先して改行。入らなければ「…」で省略)。
-export function wrapVenue(venue: string, maxW: number, px: number, maxLines: number): string[] {
-  const tokens = venue.trim().replace(/\s+/g, " ").split(/(?<= )|(?=[（(])/).map((t) => t.trim() === "" ? "" : t).filter(Boolean);
-  const lines: string[] = [];
-  let cur = "";
-  const push = () => { if (cur.trim()) lines.push(cur.trim()); cur = ""; };
-  for (const tok of tokens) {
-    if (textWidth((cur + tok).trim(), px) <= maxW) { cur += tok; continue; }
-    push();
-    let t = tok;
-    while (textWidth(t.trim(), px) > maxW) { // 1語が長すぎるときは文字単位で切る
-      let n = t.length;
-      while (n > 1 && textWidth(t.slice(0, n), px) > maxW) n--;
-      lines.push(t.slice(0, n).trim()); t = t.slice(n);
-    }
-    cur = t;
-  }
-  push();
-  if (lines.length <= maxLines) return lines;
-  const kept = lines.slice(0, maxLines), rest = lines.slice(maxLines).length > 0;
-  if (rest) kept[maxLines - 1] = ellipsize(kept[maxLines - 1] + lines.slice(maxLines).join(""), maxW, px);
-  return kept;
-}
 export function ellipsize(s: string, maxW: number, px: number): string {
   if (textWidth(s, px) <= maxW) return s;
-  let n = s.length;
-  while (n > 0 && textWidth(s.slice(0, n) + "…", px) > maxW) n--;
-  return s.slice(0, n) + "…";
+  if (maxW < px) return "";
+  let width = px, kept = "";
+  for (const c of s) {
+    width += glyphWidth(c) * px;
+    if (width > maxW) break;
+    kept += c;
+  }
+  return kept.trimEnd() + "…";
+}
+
+export function wrapVenue(venue: string, maxW: number, px: number, maxLines: number): string[] {
+  if (maxLines <= 0 || maxW < px) return [];
+  const tokens = venue.trim().replace(/\s+/g, " ").split(/(?<= )|(?=[（(])/u);
+  const lines: string[] = [];
+  let line = "";
+  for (const token of tokens) {
+    if (line && textWidth((line + token).trimEnd(), px) > maxW) {
+      lines.push(line.trim());
+      line = "";
+    }
+    for (const c of token) {
+      if (textWidth((line + c).trimEnd(), px) > maxW) {
+        lines.push(line.trim());
+        line = "";
+      }
+      if (line || c !== " ") line += c;
+    }
+  }
+  if (line.trim()) lines.push(line.trim());
+  if (lines.length <= maxLines) return lines;
+
+  const visible = lines.slice(0, maxLines);
+  visible[maxLines - 1] = ellipsize(visible[maxLines - 1] + "…", maxW, px);
+  return visible;
 }
