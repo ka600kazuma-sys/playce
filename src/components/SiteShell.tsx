@@ -4,11 +4,12 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { badgeLabel, type Badge } from "@/lib/domain/messages";
+import PushOptIn from "./PushOptIn";
 import { visibleMenu, type MenuItem } from "@/lib/menu";
 
 // 参加者向け画面の共通枠: 上部バー+左スライドメニュー。下部の固定ナビは設けない。
 // 閉じ方: ×ボタン / 背景タップ / 左スワイプ / Esc / 項目選択。管理画面(/admin)は独自レイアウトのため枠を出さない。
-export function SiteShell({ isAdmin, memberNickname, children }: { isAdmin: boolean; memberNickname?: string | null; children: React.ReactNode }) {
+export function SiteShell({ isAdmin, memberNickname, pushOwner, children }: { isAdmin: boolean; memberNickname?: string | null; pushOwner?: string | null; children: React.ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [drag, setDrag] = useState(0);
@@ -56,6 +57,7 @@ export function SiteShell({ isAdmin, memberNickname, children }: { isAdmin: bool
             <Link href="/" aria-label="カレンダーへ戻る" className="grid h-11 w-11 place-items-center rounded-xl hover:bg-tint"><Icon name="calendar" /></Link>
           </div>
         </header>
+        {pushOwner && pathname === "/" && <PushOptIn owner={pushOwner} path={pathname} />}
         <div className="flex-1">{children}</div>
       </div>
 

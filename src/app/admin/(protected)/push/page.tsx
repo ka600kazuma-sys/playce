@@ -55,7 +55,7 @@ export default async function PushPage({ searchParams }: { searchParams: Promise
             <li key={h.id} className="rounded border p-3">
               <strong>{h.title}</strong>
               <p className="whitespace-pre-wrap text-sm">{h.body}</p>
-              <p className="text-sm text-gray-600">{when(h.at)} ・ {h.targetType === "all" ? "すべての会員" : `申込者: ${h.eventTitle ?? h.eventId}`} ・ 対象 {h.targetCount}端末({h.memberCount}人)・ 成功 {h.successCount} ・ 失敗 {h.failureCount}{h.status === "sending" && " ・ 完了が確認できていません"}</p>
+              <p className="text-sm text-gray-600">{when(h.at)} ・ {h.auto === "new-event" ? "自動: 新しい開催の追加 → すべての会員" : h.targetType === "all" ? "すべての会員" : `申込者: ${h.eventTitle ?? h.eventId}`} ・ 対象 {h.targetCount}端末({h.memberCount}人)・ 成功 {h.successCount} ・ 失敗 {h.failureCount}{h.status === "sending" && " ・ 完了が確認できていません"}</p>
               {h.errorCodes?.length > 0 && <p className="text-xs text-gray-500">失敗の理由: {h.errorCodes.join(", ")}</p>}
             </li>
           ))}

@@ -1,46 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { pushSupport, senderIdFromAppId, type PushSupport } from "@/lib/domain/push";
+import type { PushSupport } from "@/lib/domain/push";
+import { api, clearSaved, detectSupport, messaging, readSaved, subscribe } from "@/lib/push/client";
 
-// 通知の ON/OFF(この端末)。NEXT_PUBLIC_ の値はすべて公開情報。
-const VAPID = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY ?? "";
-const CONFIG = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY ?? "",
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ?? "",
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID ?? "",
-  messagingSenderId: senderIdFromAppId(process.env.NEXT_PUBLIC_FIREBASE_APP_ID),
-};
-const KEY = "playce_push"; // { owner, token }。この端末で ON にした会員の目印(別の会員には引き継がない)
-
-type Saved = { owner: string; token: string };
-const readSaved = (): Saved | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? "null"); } catch { return null; } };
-
-async function messaging() {
-  const [app, msg] = await Promise.all([import("firebase/app"), import("firebase/messaging")]);
-  const instance = app.getApps().find((a) => a.name === "playce-push") ?? app.initializeApp(CONFIG, "playce-push");
-  if (!(await msg.isSupported())) throw new Error("unsupported");
-  return { msg, m: msg.getMessaging(instance) };
-}
-
-async function currentToken(): Promise<string> {
-  await navigator.serviceWorker.register("/firebase-messaging-sw.js");
-  const serviceWorkerRegistration = await navigator.serviceWorker.ready;
-  const { msg, m } = await messaging();
-  const token = await msg.getToken(m, { vapidKey: VAPID, serviceWorkerRegistration });
-  if (!token) throw new Error("no token");
-  return token;
-}
-
-async function api(method: "POST" | "DELETE", body: object) {
-  const r = await fetch("/api/push/subscription", { method, headers: { "Content-Type": "application/json", "X-Requested-With": "playce" }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error(`api ${r.status}`);
-}
-
-async function subscribe(owner: string) {
-  const token = await currentToken();
-  await api("POST", { token, previous: readSaved()?.token });
-  localStorage.setItem(KEY, JSON.stringify({ owner, token }));
-}
+// 通知の ON/OFF(この端末)。トークン・購読の処理は @/lib/push/client と共有。
 
 export default function PushToggle({ owner }: { owner: string }) {
   const [support, setSupport] = useState<PushSupport | "checking">("checking");
@@ -51,13 +14,7 @@ export default function PushToggle({ owner }: { owner: string }) {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const s = pushSupport({
-        configured: !!(VAPID && CONFIG.apiKey && CONFIG.messagingSenderId),
-        userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints,
-        standalone: window.matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true,
-        hasServiceWorker: "serviceWorker" in navigator, hasPushManager: "PushManager" in window, hasNotification: "Notification" in window,
-        permission: "Notification" in window ? Notification.permission : "default",
-      });
+      const s = detectSupport();
       let enabled = false, problem = "";
       const mine = readSaved()?.owner === owner;
       // この会員が ON にしていた端末は、開くたびに登録を更新する(トークンの更新・ログインし直しに追従)。
@@ -87,7 +44,7 @@ export default function PushToggle({ owner }: { owner: string }) {
     try {
       const saved = readSaved();
       if (saved) await api("DELETE", { token: saved.token });
-      localStorage.removeItem(KEY);
+      clearSaved();
       setOn(false);
       // 端末側の登録も消す。失敗しても、サーバーの登録は削除済みのため届かない。
       await messaging().then(({ msg, m }) => msg.deleteToken(m)).catch(() => {});
