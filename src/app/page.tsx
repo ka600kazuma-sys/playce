@@ -6,6 +6,7 @@ import { ymd } from "@/lib/format";
 import { Suspense } from "react";
 import { CalendarView } from "@/components/CalendarView";
 import { venueLinks } from "@/lib/repo/venues";
+import { getAdmin } from "@/lib/auth/session";
 import { getMemberForRender } from "@/lib/auth/member";
 import { listMemberRegistrations } from "@/lib/repo/registrations";
 
@@ -43,7 +44,7 @@ async function HomeContent({ searchParams }: { searchParams: Promise<{ view?: st
   const ym = /^\d{4}-(0[1-9]|1[0-2])$/.test(m ?? "") ? (m as string) : todayKey.slice(0, 7);
   const [year, month] = ym.split("-").map(Number);
   // 互いに独立な読み取り(イベント・ログイン中の本人)は同時に行う。本人の確認は layout と共有(同じリクエスト内で1回)。
-  const [{ events, error }, member] = await Promise.all([load(), getMemberForRender().catch(() => null)]);
+  const [{ events, error }, member, admin] = await Promise.all([load(), getMemberForRender().catch(() => null), getAdmin().catch(() => null)]);
   const inMonth = events.filter((e) => ymd(e.startAt).startsWith(ym));
   const published = inMonth.filter((e) => e.status === "published");
   // 参加表明の一覧・会場リンク・申込済みの確認は、月のイベントが決まったあと、同時に行う。どれも、取得できなくてもカレンダー自体は表示する。
@@ -65,7 +66,7 @@ async function HomeContent({ searchParams }: { searchParams: Promise<{ view?: st
   return (
     <main>
       {error && <p role="alert" className="mt-3 rounded-2xl border border-line p-3 text-sm">イベント情報を読み込めませんでした。時間をおいて再度お試しください。</p>}
-      <CalendarView key={`${ym}-${view ?? "month"}`} year={year} month={month} events={inMonth} todayKey={todayKey} nowIso={now.toISOString()} view={view === "list" ? "list" : "month"} participants={participants} venueLinks={links} applied={applied} rosters={rosters} />
+      <CalendarView key={`${ym}-${view ?? "month"}`} year={year} month={month} events={inMonth} todayKey={todayKey} nowIso={now.toISOString()} view={view === "list" ? "list" : "month"} participants={participants} venueLinks={links} applied={applied} rosters={rosters} isAdmin={!!admin} />
     </main>
   );
 }

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Icon } from "./icons";
+import { CalendarImageButton } from "./CalendarImageButton";
 import { MemberRoster, ParticipantList } from "./ParticipantList";
 import type { PublicParticipants, Roster } from "@/lib/domain/participants";
 import { SPORT_LABEL, type PublicEvent } from "@/lib/domain/events";
@@ -16,7 +17,7 @@ const hm = (iso: string) => new Intl.DateTimeFormat("ja-JP", { timeZone: TZ, hou
 
 // 月間カレンダー。日付を選ぶと、その日の開催情報と申込ボタンを下に表示する(実際の登録データのみ)。
 // events は公開してよいフィールドだけ(サーバーで検証済み)。nowIso はサーバー時刻(ハイドレーション差を避ける)。
-export function CalendarView({ year, month, events, todayKey, nowIso, view, participants, venueLinks, applied = {}, rosters = {} }: { year: number; month: number; events: PublicEvent[]; todayKey: string; nowIso: string; view: "month" | "list"; participants: Record<string, PublicParticipants>; venueLinks: Record<string, string>; applied?: Record<string, "confirmed" | "waiting">; rosters?: Record<string, Roster> }) {
+export function CalendarView({ year, month, events, todayKey, nowIso, view, participants, venueLinks, applied = {}, rosters = {}, isAdmin = false }: { year: number; month: number; events: PublicEvent[]; todayKey: string; nowIso: string; view: "month" | "list"; participants: Record<string, PublicParticipants>; venueLinks: Record<string, string>; applied?: Record<string, "confirmed" | "waiting">; rosters?: Record<string, Roster>; isAdmin?: boolean }) {
   const hol = holidaysOf(year);
   const inMonthToday = todayKey.startsWith(ymText(year, month));
   const [selected, setSelected] = useState<string | null>(inMonthToday ? todayKey : null);
@@ -77,6 +78,7 @@ export function CalendarView({ year, month, events, todayKey, nowIso, view, part
           </ul>
         )}
         <p className="mt-2 text-right text-xs"><Link href={view === "list" ? `/?m=${ymText(year, month)}` : `/?m=${ymText(year, month)}&view=list`} className="text-soft underline">{view === "list" ? "月表示に戻す" : "一覧で見る"}</Link></p>
+        {isAdmin && view === "month" && <CalendarImageButton year={year} month={month} events={events.map(({ sport, venue, startAt, endAt, status }) => ({ sport, venue, startAt, endAt, status }))} />}
       </section>
 
       {view === "month" && (
