@@ -428,6 +428,14 @@ test("許可したメンバーのパスワードを再設定すると、管理�
   asSession(T.sub);
   assert.equal(await getAdmin(), null);
   assert.equal(await sessions.grantedAdmin("mSub"), null);
+  // 許可し直しても、再設定より前からの端末では入れない。ログインし直せば入れる。
+  asSession(T.boss);
+  await run(() => A.grantMemberAction(form({ memberId: "mSub", confirm: "on" })));
+  assert.match((await enter(T.member)).to, /^\/account\?err=/);
+  asSession(T.sub);
+  assert.equal(await getAdmin(), null);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await enter((await createMemberSession("mSub")).token)).to, "/admin");
 });
 
 test("ログインのフォームは、JavaScript が動かなくてもパスワードを URL に載せない", () => {

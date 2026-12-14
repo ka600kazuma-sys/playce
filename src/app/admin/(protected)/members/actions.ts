@@ -33,7 +33,7 @@ export async function renameMemberAction(id: string, fd: FormData) {
 export async function resetMemberPasswordAction(id: string, fd: FormData) {
   const admin = await requireOwner(); // 再設定すると本人になりすませる(クーポンを使える)ため
   let r;
-  try { r = await setMemberPassword(id, text(fd, "password")); } catch { r = { ok: false as const, message: "再設定できませんでした。" }; }
+  try { r = await setMemberPassword(id, text(fd, "password"), undefined, true); } catch { r = { ok: false as const, message: "再設定できませんでした。" }; }
   if (r.ok) await record(admin, "entry", async () => `メンバー${await memberName(id)}のパスワードを再設定`);
   if (r.ok && (await grantedAdmin(id).catch(() => true))) {
     if (!(await revokeMember(id, admin)).ok) return toList(`err=${enc("パスワードは再設定しましたが、管理者画面の利用を停止できませんでした。「管理者」画面で停止してください。")}`);

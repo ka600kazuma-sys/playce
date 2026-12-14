@@ -33,8 +33,7 @@ export type Admin = { id: string | null; name: string; role: AdminRole; member?:
 // createdAt は、停止状態を確かめる前の時刻を渡す(確認の直後に停止された場合も、使えないように)。
 export async function createSession(pwv: string, accountId?: string, createdAt = Date.now()): Promise<{ token: string }> {
   const { token, hash } = newToken();
-  const now = Date.now();
-  await col().doc(hash).create({ createdAt, expiresAt: now + SESSION_MS, expireAt: new Date(now + SESSION_MS + 24 * 3600e3), pwv, ...(accountId ? { accountId } : {}) });
+  await col().doc(hash).create({ createdAt, expiresAt: createdAt + SESSION_MS, expireAt: new Date(createdAt + SESSION_MS + 24 * 3600e3), pwv, ...(accountId ? { accountId } : {}) });
   return { token };
 }
 
@@ -46,12 +45,18 @@ export async function createMemberAdminSession(memberId: string, memberToken: st
   return { token };
 }
 
+// 主催者がパスワードを再設定したあとは、それより前からのログインでは入れない(許可し直しても)。
+export async function loginPredatesReset(memberId: string, memberToken: string): Promise<boolean> {
+  const [ses, member] = await Promise.all([db().collection("memberSessions").doc(hashSecret(memberToken)).get(), db().collection("members").doc(memberId).get()]);
+  return (ses.data()?.createdAt ?? 0) <= (member.data()?.adminCutoffAt ?? -1);
+}
+
 // 許可されたメンバー本人のログインが、いまも有効か。
 async function memberOwner(s: SessionData, now: number): Promise<Admin | null> {
   if (!s.memberId || !s.memberSession || s.expiresAt <= now) return null;
   const [grant, ses, member] = await Promise.all([grantedAdmin(s.memberId), db().collection("memberSessions").doc(s.memberSession).get(), db().collection("members").doc(s.memberId).get()]);
-  const m = ses.data() as { memberId: string; expiresAt: number; pwv?: string } | undefined, md = member.data() as { passwordHash?: string } | undefined;
-  if (!grant || grant.grantedAt !== s.grantedAt || !m || !md || m.memberId !== s.memberId || m.expiresAt <= now || (m.pwv && md.passwordHash && m.pwv !== fingerprint(md.passwordHash))) return null;
+  const m = ses.data() as { memberId: string; createdAt: number; expiresAt: number; pwv?: string } | undefined, md = member.data() as { passwordHash?: string; adminCutoffAt?: number } | undefined;
+  if (!grant || grant.grantedAt !== s.grantedAt || !m || !md || m.memberId !== s.memberId || m.expiresAt <= now || m.createdAt <= (md.adminCutoffAt ?? -1) || (m.pwv && md.passwordHash && m.pwv !== fingerprint(md.passwordHash))) return null;
   return { id: s.memberId, name: grant.name, role: "staff", member: true };
 }
 

@@ -100,7 +100,8 @@ export async function renameMember(id: string, nickname: string): Promise<OpResu
 
 // パスワードの設定・変更。expected を渡すと「いまのハッシュがそれと同じとき(null は未設定のとき)だけ」更新する(同時操作で上書きしない)。
 // 変更後は、パスワードで入った端末のログイン状態は無効になる(版が変わるため)。ニックネームだけで入った端末(pwv なし)は有効なまま。
-export async function setMemberPassword(id: string, password: string, expected?: string | null): Promise<OpResult & { passwordHash?: string }> {
+// cutAdmin: 主催者による再設定。これより前にログインした端末からは、管理者画面に入れなくする。
+export async function setMemberPassword(id: string, password: string, expected?: string | null, cutAdmin = false): Promise<OpResult & { passwordHash?: string }> {
   if (!validId(id)) return { ok: false, message: "メンバーが見つかりません" };
   const ref = members().doc(id), s = await ref.get();
   if (!s.exists) return { ok: false, message: "メンバーが見つかりません" };
@@ -110,7 +111,7 @@ export async function setMemberPassword(id: string, password: string, expected?:
     const cur = await tx.get(ref);
     if (!cur.exists) return { ok: false as const, message: "メンバーが見つかりません" };
     if (expected !== undefined && ((cur.data() as Raw).passwordHash ?? null) !== expected) return { ok: false as const, message: "別の操作と重なりました。もう一度お試しください。" };
-    tx.update(ref, { passwordHash, updatedAt: Date.now() });
+    tx.update(ref, { passwordHash, updatedAt: Date.now(), ...(cutAdmin ? { adminCutoffAt: Date.now() } : {}) });
     return { ok: true as const, passwordHash };
   });
 }

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { MEMBER_COOKIE } from "@/lib/auth/member";
 import { SESSION_COOKIE, SESSION_MAX_AGE_MS, getAdmin } from "@/lib/auth/session";
 import { record } from "@/lib/repo/adminAudit";
-import { createMemberAdminSession, grantedAdmin } from "@/lib/repo/adminSessions";
+import { createMemberAdminSession, grantedAdmin, loginPredatesReset } from "@/lib/repo/adminSessions";
 import { getMemberBySession } from "@/lib/repo/members";
 import { allow } from "@/lib/repo/ratelimit";
 
@@ -18,6 +18,7 @@ export async function enterAdminAction() {
   if (current && !current.member) redirect("/admin"); // パスワードでログイン中の人は、そのまま
   const grant = await grantedAdmin(member.id).catch(() => null);
   if (!grant || !(await allow("adminenter", member.id))) redirect("/");
+  if (await loginPredatesReset(member.id, memberToken)) redirect(`/account?err=${encodeURIComponent("管理者画面に入るには、一度ログアウトして、新しいパスワードでログインし直してください。")}`);
   if (current?.id !== member.id) { // 許可の版が変わったセッションは、getAdmin() が null になるため作り直す
     const { token } = await createMemberAdminSession(member.id, memberToken, grant.grantedAt);
     (await cookies()).set(SESSION_COOKIE, token, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "strict", path: "/", maxAge: SESSION_MAX_AGE_MS / 1000 });
