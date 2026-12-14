@@ -14,6 +14,7 @@ export type RegView = {
   id: string; nickname: string; members: string[]; partySize: number; status: RegStatus;
   feeYen: number; paidYen: number; checkedIn: boolean; source: string; createdAt: number; reconfirm: boolean; publicHidden: boolean; memberId: string | null;
   reservationNo: string | null; guestLinked: boolean; // ゲストWeb予約の予約番号・アプリ連携済みか
+  tapped: boolean; // タグかざし(/checkin)で受け付けた
 };
 export type PaymentView = { id: string; at: number; by: string; amountYen: number; allocations: { regId: string; amountYen: number }[]; voided: boolean; voidReason?: string };
 
@@ -25,6 +26,7 @@ const view = (id: string, d: Raw): RegView => ({
   paidYen: d.paidYen ?? 0, checkedIn: d.checkedIn ?? false, source: d.source ?? "web", createdAt: d.createdAt ?? 0, reconfirm: d.reconfirm === true, publicHidden: (d as { publicHidden?: boolean }).publicHidden === true,
   memberId: (d as { memberId?: string }).memberId ?? null,
   reservationNo: (d as { reservationNo?: string }).reservationNo ?? null, guestLinked: (d as { link?: { state?: string } }).link?.state === "linked",
+  tapped: d.checkedIn === true && (d as { checkInVia?: string }).checkInVia === "tag",
 });
 
 export async function listRegs(eventId: string): Promise<RegView[]> {

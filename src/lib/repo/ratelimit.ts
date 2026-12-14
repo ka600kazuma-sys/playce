@@ -21,6 +21,8 @@ export const SCOPES = {
   furita: { limit: 30, windowMs: 10 * 60 * 1000 },     // ふりたの事前取得(IPごと。会場のWi-Fiは同じIPになる。コードは推測不能・短時間・回数制限つき)
   stamp: { limit: 120, windowMs: 10 * 60 * 1000 },     // スタンプの付け忘れQRの読み取り(IPごと。会場のWi-Fiは同じIPになるため、多めにする。署名は総当たり不能)
   couponuse: { limit: 20, windowMs: 10 * 60 * 1000 }, // 本人のクーポン使用(メンバーごと)
+  checkin: { limit: 120, windowMs: 10 * 60 * 1000 },   // タグかざし受付(IPごと。会場のWi-Fiは同じIPになる)
+  checkinnew: { limit: 30, windowMs: 10 * 60 * 1000 }, // タグ受付からの新規登録・ニックネーム参加(IPごと。受付時間内だけ使える)
   pubcal: { limit: 120, windowMs: 10 * 60 * 1000 },    // 案内サイト用の公開カレンダーAPI(IPごと。読み取りのみ)
   guestres: { limit: 10, windowMs: 10 * 60 * 1000 },   // ゲストWeb予約(IPごと。会場や同じ回線は同じIPになるが、1人1回のため10回で足りる)
   guestkey: { limit: 20, windowMs: 10 * 60 * 1000 },   // ゲストWeb予約(冪等キーごと。同じ要求の異常な繰り返し)

@@ -19,6 +19,7 @@ export type MyRegistration = {
   feeYen: number;
   offerExpiresAt: number | null;
   reconfirm: boolean; // 日程変更後の参加継続の意思確認待ち
+  received: boolean;  // タグかざし受付が済んでいる(本人の操作では取り消せない)
   event: { id: string; title: string; startAt: string };
 };
 
@@ -26,6 +27,7 @@ const regs = (eventId: string) => db().collection("events").doc(eventId).collect
 const validId = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 type Doc = { status: RegStatus; partySize: number; createdAt: number; offerExpiresAt: number | null; browserHash?: string; reconfirm?: boolean; memberId?: string };
+const receivedOf = (d: unknown) => { const x = d as { checkedIn?: boolean; tagCheckedAt?: number }; return x.checkedIn === true && !!x.tagCheckedAt; };
 const toRow = (id: string, d: Doc): RegRow => ({ id, status: d.status, partySize: d.partySize, createdAt: d.createdAt, offerExpiresAt: d.offerExpiresAt ?? null });
 
 async function loadEvent(tx: FirebaseFirestore.Transaction, eventId: string): Promise<EventInput | null> {
@@ -86,7 +88,7 @@ export async function getMyRegistration(eventId: string, token: string): Promise
   const d = reg.data() as Doc & { nickname: string; members: string[]; feeYen: number };
   return {
     status: d.status, nickname: d.nickname, members: d.members, partySize: d.partySize, feeYen: d.feeYen,
-    offerExpiresAt: d.offerExpiresAt ?? null, reconfirm: d.reconfirm === true, event: { id: eventId, title: parsed.data.title, startAt: parsed.data.startAt },
+    offerExpiresAt: d.offerExpiresAt ?? null, reconfirm: d.reconfirm === true, received: receivedOf(d), event: { id: eventId, title: parsed.data.title, startAt: parsed.data.startAt },
   };
 }
 
@@ -116,6 +118,8 @@ export async function changeRegistrationById(
     const cur = mine.data() as Doc;
     if (ownerMemberId !== undefined && cur.memberId !== ownerMemberId) return "not_found"; // 他人の申込は、存在しないものとして扱う
     if (cur.status === "cancelled" || cur.status === "expired") return "invalid_state";
+    // タグかざし受付(開始の2時間前から)のあとは、本人の操作では取り消せない(参加の記録と、付いたスタンプが食い違わないように)。取り消しは主催者が行う。
+    if ((change === "cancel" || change === "decline") && receivedOf(cur)) return "invalid_state";
     if (change === "keep") { // 日程変更後に「参加を継続する」と回答
       tx.update(ref, { reconfirm: false, reconfirmedAt: Date.now(), updatedAt: Date.now() });
       return "ok";
@@ -155,7 +159,7 @@ export async function changeRegistrationById(
 export type MemberRegistration = MyRegistration & { regId: string; attended: boolean }; // attended: 当日受付で出席確認された
 const toMy = (eventId: string, id: string, d: Doc & { nickname: string; members: string[]; feeYen: number }, ev: { title: string; startAt: string }): MemberRegistration => ({
   regId: id, attended: (d as { checkedIn?: boolean }).checkedIn === true, status: d.status, nickname: d.nickname, members: d.members ?? [], partySize: d.partySize, feeYen: d.feeYen,
-  offerExpiresAt: d.offerExpiresAt ?? null, reconfirm: d.reconfirm === true, event: { id: eventId, title: ev.title, startAt: ev.startAt },
+  offerExpiresAt: d.offerExpiresAt ?? null, reconfirm: d.reconfirm === true, received: receivedOf(d), event: { id: eventId, title: ev.title, startAt: ev.startAt },
 });
 
 // このイベントでの、メンバー本人の申込(取消・期限切れ以外を優先し、なければ直近の取消)。

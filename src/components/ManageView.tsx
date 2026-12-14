@@ -56,9 +56,11 @@ export function ManageView({ r, eventId, sp, actions, lockNickname, banner }: {
             <MemberFields initial={r.members} />
             <button className="w-full rounded border p-3">変更を保存</button>
           </form>
-          <form action={actions.cancel}>
-            <button className="w-full rounded border border-red-500 p-3 text-red-700">申込をキャンセルする</button>
-          </form>
+          {r.received
+            ? <p className="text-sm text-gray-500">受付が済んでいるため、ここからはキャンセルできません。主催者に声をかけてください。</p>
+            : <form action={actions.cancel}>
+                <button className="w-full rounded border border-red-500 p-3 text-red-700">申込をキャンセルする</button>
+              </form>}
         </>
       )}
       {started && <p className="text-sm text-gray-500">開催が始まっているため、変更・キャンセルはできません。</p>}

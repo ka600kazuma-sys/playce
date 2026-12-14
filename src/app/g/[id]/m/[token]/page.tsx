@@ -32,7 +32,7 @@ export default async function GuestManagePage({ params }: { params: Promise<{ id
         <div><dt className="inline font-semibold">予約番号: </dt><dd className="inline text-lg font-bold">{r.reservationNo}</dd></div>
       </dl>
       {r.canCancel && <GuestCancel eventId={id} token={token} />}
-      {!cancelled && !r.canCancel && <p className="text-sm">開催が始まっているため、ここからはキャンセルできません。</p>}
+      {!cancelled && !r.canCancel && <p className="text-sm">{r.received ? "受付が済んでいるため" : "開催が始まっているため"}、ここからはキャンセルできません。</p>}
       <p className="text-xs text-gray-600">このリンクは他の人に共有しないでください。リンクをなくした場合は、運営にお問い合わせください(本人確認ができない場合、ニックネームだけでは予約の開示・変更はできません)。</p>
     </main>
   );

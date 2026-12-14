@@ -53,7 +53,7 @@ export async function reserveGuest(eventId: string, nickname: string, key: strin
 }
 
 export type GuestReservation = {
-  status: RegStatus; nickname: string; members: string[]; partySize: number; reservationNo: string; feeYen: number; canCancel: boolean;
+  status: RegStatus; nickname: string; members: string[]; partySize: number; reservationNo: string; feeYen: number; canCancel: boolean; received: boolean; // received: タグかざし受付が済んでいる
   event: { id: string; title: string; startAt: string; endAt: string; venue: string };
 };
 
@@ -65,9 +65,10 @@ export async function getGuestReservation(eventId: string, token: string): Promi
   const d = reg.data() as (Doc & { nickname: string }) | undefined;
   if (!d || d.source !== GUEST_SOURCE || !parsed.success) return null;
   const e = parsed.data;
+  const received = (d as { checkedIn?: boolean }).checkedIn === true && !!(d as { tagCheckedAt?: number }).tagCheckedAt;
   return {
     status: d.status, nickname: d.nickname, members: d.members ?? [], partySize: d.partySize ?? 1, reservationNo: d.reservationNo ?? "", feeYen: d.feeYen ?? e.feeYen,
-    canCancel: (d.status === "confirmed" || d.status === "offered") && new Date(e.startAt) > new Date(),
+    received, canCancel: !received && (d.status === "confirmed" || d.status === "offered") && new Date(e.startAt) > new Date(),
     event: { id: eventId, title: e.title, startAt: e.startAt, endAt: e.endAt, venue: e.venue },
   };
 }
@@ -87,6 +88,7 @@ export async function cancelGuestReservation(eventId: string, token: string): Pr
     if (!parsed?.success || !cur || cur.source !== GUEST_SOURCE) return "not_found";
     if (cur.status === "cancelled" || cur.status === "expired") return "already_cancelled";
     if (new Date(parsed.data.startAt) <= now) return "closed";
+    if ((cur as { checkedIn?: boolean }).checkedIn === true && (cur as { tagCheckedAt?: number }).tagCheckedAt) return "closed"; // かざして受付したあとは、主催者が取り消す
     const snap = await tx.get(regs(eventId));
     const rows = snap.docs.map((d) => toRow(d.id, d.data() as Doc));
     tx.update(ref, { status: "cancelled", offerExpiresAt: null, updatedAt: Date.now(), cancelledAt: FieldValue.serverTimestamp(), cancelledBy: "guest" });

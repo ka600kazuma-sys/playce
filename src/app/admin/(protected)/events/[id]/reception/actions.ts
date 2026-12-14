@@ -5,6 +5,7 @@ import { getMemberView } from "@/lib/repo/members";
 import { adminAddRegistration, adminCancelRegistration } from "@/lib/repo/registrations";
 import { applyStampDiscount, type ApplyResult } from "@/lib/repo/stamps";
 import { issueTabletCode } from "@/lib/repo/furitasync";
+import { setCheckinEnabled } from "@/lib/repo/checkin";
 import { decideWalkin } from "@/lib/repo/receptionqr";
 import { redeemCoupon, type UseResult } from "@/lib/repo/stampadmin";
 import { addWalkIn, recordPayment, setCheckedIn, setFeeOverride, setPublicHidden, voidPayment, type OpResult } from "@/lib/repo/reception";
@@ -40,6 +41,9 @@ export async function voidAction(id: string, paymentId: string, fd: FormData) {
 }
 export async function feeAction(id: string, regId: string, fd: FormData) {
   return run(id, fd, (by) => setFeeOverride(id, regId, num(fd.get("fee")), String(fd.get("reason") ?? "").trim(), by));
+}
+export async function checkinToggleAction(id: string, enabled: boolean, fd: FormData) {
+  return run(id, fd, (by) => setCheckinEnabled(id, enabled, by));
 }
 export async function walkInAction(id: string, fd: FormData) {
   return run(id, fd, (by) => addWalkIn(id, String(fd.get("nickname") ?? "").trim(), num(fd.get("partySize")), by));
