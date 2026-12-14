@@ -4,10 +4,14 @@ import { requireAdmin } from "@/lib/auth/session";
 import { getEventAny } from "@/lib/repo/adminEvents";
 import { listPayments, listRegs } from "@/lib/repo/reception";
 import { amountDue, balance, matches, totals } from "@/lib/domain/reception";
+import { entryLabel } from "@/lib/domain/checkin";
+import { getCheckinEnabled } from "@/lib/repo/checkin";
+import { publicOrigin } from "@/lib/domain/origin";
+import { headers } from "next/headers";
 import { dateText, timeText } from "@/lib/format";
 import { TabletCode } from "./TabletCode";
 import { QuickReception } from "./QuickReception";
-import { addMemberParticipantAction, checkInAction, decideWalkinAction, useCouponAction, feeAction, groupPayAction, listVisibilityAction, payAction, removeParticipantAction, voidAction, walkInAction } from "./actions";
+import { addMemberParticipantAction, checkInAction, decideWalkinAction, useCouponAction, feeAction, groupPayAction, listVisibilityAction, payAction, removeParticipantAction, voidAction, walkInAction, checkinToggleAction } from "./actions";
 import { listMembers } from "@/lib/repo/members";
 import { eventStampStatus } from "@/lib/repo/stampadmin";
 import { settleEventStamps } from "@/lib/repo/stamps";
@@ -15,7 +19,6 @@ import { listWalkinRequests } from "@/lib/repo/receptionqr";
 
 export const dynamic = "force-dynamic";
 const yen = (n: number) => `${n.toLocaleString()}円`;
-const SRC: Record<string, string> = { walkin: "飛び入り(当日)", qr_walkin: "当日参加(QR)", web: "事前予約", guest_web: "Web申込・未連携" };
 const jt = (ms: number) => `${dateText(new Date(ms).toISOString())} ${timeText(new Date(ms).toISOString())}`;
 
 export default async function Reception({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string; err?: string; ok?: string }> }) {
@@ -31,6 +34,9 @@ export default async function Reception({ params, searchParams }: { params: Prom
   try { [e, regs, pays] = await Promise.all([getEventAny(id), listRegs(id), listPayments(id)]); }
   catch { return <main className="p-4">読み込めませんでした。時間をおいて再度お試しください。</main>; }
   if (!e) notFound();
+  const tagOn = await getCheckinEnabled(id).catch(() => null);
+  const h = await headers();
+  const origin = publicOrigin({ configured: process.env.PUBLIC_ORIGIN, forwardedHost: h.get("x-forwarded-host"), host: h.get("host"), allowHeaders: process.env.NODE_ENV !== "production" });
   const active = regs.filter((r) => r.status === "confirmed");
   const shown = active.filter((r) => matches(q, [r.nickname, ...r.members, r.reservationNo ?? "", (r.reservationNo ?? "").replace("-", "")]));
   const t = totals(regs.map((r) => ({ ...r, counts: r.status === "confirmed" })));
@@ -50,6 +56,19 @@ export default async function Reception({ params, searchParams }: { params: Prom
       <section className="grid grid-cols-2 gap-2 text-sm">
         <div className="rounded border p-2">受付 {checked.reduce((n, r) => n + r.partySize, 0)} / {active.reduce((n, r) => n + r.partySize, 0)} 人{waiting > 0 && <span>（待ち {waiting} 件）</span>}</div>
         <div className="rounded border p-2">予定額 {yen(t.expected)}<br />入金実績 {yen(t.received)}<br />未収 {yen(t.outstanding)}</div>
+      </section>
+
+      <section className="space-y-2 rounded border p-3 text-sm">
+        <h2 className="font-semibold">タグ受付: {tagOn === null ? "状態を読み込めませんでした" : tagOn ? "ON" : "OFF(停止中)"}</h2>
+        <p>タグ受付 {active.filter((r) => r.tapped).reduce((n, r) => n + r.partySize, 0)}人 ・ ニックネームのみ {active.filter((r) => r.source === "tag_guest").length}人</p>
+        {tagOn !== null && (
+          <form action={checkinToggleAction.bind(null, id, !tagOn)}>
+            <input type="hidden" name="q" value={q} />
+            <button className={`rounded border px-4 py-2 font-semibold ${tagOn ? "border-red-400 text-red-700" : "bg-black text-white"}`}>{tagOn ? "このイベントのタグ受付を止める" : "タグ受付を再開する"}</button>
+          </form>
+        )}
+        <p className="text-xs text-gray-600">ONのときは、開始の2時間前から終了の1時間後まで受け付けます。タグに書き込むURL: <span className="break-all font-mono">{origin ?? ""}/checkin</span></p>
+        <Link href={`/admin/events/${id}/reception`} className="inline-block rounded border px-3 py-1.5">一覧を更新</Link>
       </section>
 
       <TabletCode eventId={id} />
@@ -90,13 +109,13 @@ export default async function Reception({ params, searchParams }: { params: Prom
                 {bal > 0 && <><input type="checkbox" form="group" name="reg" value={r.id} className="mt-1 h-5 w-5" aria-label={`${r.nickname}をまとめ支払いに含める`} />
                   <input type="hidden" form="group" name={`amount_${r.id}`} value={bal} /></>}
                 <div className="flex-1">
-                  <div className="font-semibold">{r.nickname} <span className="text-sm font-normal">{r.partySize}人 {SRC[r.source] && `（${r.source === "guest_web" && r.guestLinked ? "Web申込・アプリ連携済み" : SRC[r.source]}）`}</span>{r.reservationNo && <span className="ml-2 rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold" data-testid="resno">予約番号 {r.reservationNo}</span>}{r.reconfirm && <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs font-normal">日程の継続確認待ち</span>}</div>
+                  <div className="font-semibold">{r.nickname} <span className="text-sm font-normal">{r.partySize}人 （{entryLabel(r.source, r.guestLinked)}）</span>{r.tapped && <span className="ml-2 rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold">タグ受付</span>}{r.reservationNo && <span className="ml-2 rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold" data-testid="resno">予約番号 {r.reservationNo}</span>}{r.reconfirm && <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs font-normal">日程の継続確認待ち</span>}</div>
                   {r.members.length > 0 && <div className="text-xs text-gray-500">同行: {r.members.join("、")}</div>}
                   <div className="text-sm">料金 {yen(r.feeYen)}×{r.partySize} = {yen(amountDue(r))} / 入金 {yen(r.paidYen)} / <strong>{bal > 0 ? `残 ${yen(bal)}` : "支払い済み"}</strong></div>
                 </div>
               </div>
               <div className="rounded-xl bg-blue-50 p-2 text-sm">
-                {r.source === "guest_web" && r.guestLinked ? "Web申込・アプリ連携済み" : SRC[r.source] ?? "事前予約"} ・ {r.checkedIn ? `受付済み${ss[r.id]?.checkedInAt ? `(${jt(ss[r.id].checkedInAt as number)})` : ""}` : "未受付"} ・ {bal <= 0 && amountDue(r) > 0 ? "支払い確認済み" : amountDue(r) === 0 ? "参加費0円" : "未払い"} ・ スタンプ{ss[r.id]?.state === "awarded" ? "付与済み(受付・支払いを取り消しても、ポイントは自動では戻りません。必要なら「会員のスタンプ操作」で取り消してください)" : ss[r.id]?.state === "waiting" ? "付与待ち(受付+支払い確認で確定)" : "対象外(会員未連携)"}
+                {r.tapped ? "タグ受付 ・ " : ""}{entryLabel(r.source, r.guestLinked)} ・ {r.checkedIn ? `受付済み${ss[r.id]?.checkedInAt ? `(${jt(ss[r.id].checkedInAt as number)})` : ""}` : "未受付"} ・ {bal <= 0 && amountDue(r) > 0 ? "支払い確認済み" : amountDue(r) === 0 ? "参加費0円" : "未払い"} ・ スタンプ{ss[r.id]?.state === "awarded" ? "付与済み(受付・支払いを取り消しても、ポイントは自動では戻りません。必要なら「会員のスタンプ操作」で取り消してください)" : ss[r.id]?.state === "waiting" ? "未付与(受付+支払い確認、またはタグ受付で付きます。参加費0円・カードOFFは付きません)" : r.memberId ? "対象外" : "対象外(会員未連携)"}
                 {ss[r.id]?.couponYen != null && <span> ・ クーポン {yen(ss[r.id].couponYen as number)} 引き 適用済み</span>}
                 {(ss[r.id]?.coupons.length ?? 0) > 0 && (
                   <form action={useCouponAction.bind(null, id, r.id)} className="mt-1 flex flex-wrap gap-1">

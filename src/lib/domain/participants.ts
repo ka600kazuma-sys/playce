@@ -1,9 +1,9 @@
 // 公開する「参加表明」の一覧(誰でも見られる)。出してよいのは、参加が確定した申込の代表者のニックネームだけ。
 // 同行者の名前・キャンセル待ち・取消済み・トークン・ブラウザ識別・金額は出さない。主催者が隠した人の名前は出さない(人数には含める)。
 export type PartRow = { nickname: string; partySize: number; status: string; publicHidden?: boolean; createdAt: number; photoKey?: string | null; source?: string };
-// 申込元ラベル。ゲストWeb予約(source=guest_web)は「Web」、それ以外(アプリ会員の申込・主催者の追加など)は「アプリ」。同行者は代表者の申込の元に従う。
+// 申込元ラベル。ゲストWeb予約(source=guest_web)と、タグ受付のニックネームのみ(tag_guest)は「Web」、それ以外(アプリ会員の申込・主催者の追加など)は「アプリ」。同行者は代表者の申込の元に従う。
 export type Origin = "web" | "app";
-export const originOf = (source: string | undefined): Origin => (source === "guest_web" ? "web" : "app");
+export const originOf = (source: string | undefined): Origin => (source === "guest_web" || source === "tag_guest" ? "web" : "app");
 export const ORIGIN_LABEL: Record<Origin, string> = { web: "Web", app: "アプリ" };
 // photos は names と同じ順の、公開用の写真キー(写真を出すと本人が選んだ人だけ。いなければ null)。キーからメンバーは分からない。
 export type PublicParticipants = { names: string[]; total: number; photos: (string | null)[]; origins: Origin[] };

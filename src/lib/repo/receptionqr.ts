@@ -81,20 +81,22 @@ export async function decideWalkin(eventId: string, memberId: string, approve: b
   if (!validId(eventId) || !validId(memberId)) return "not_found";
   const reqRef = evRef(eventId).collection("walkinRequests").doc(memberId), regRef = evRef(eventId).collection("registrations").doc(`qr_${memberId}`);
   let settleId = `qr_${memberId}`;
+  let tag = false; // タグ受付から承認待ちになった人(区分を「タグ受付」にし、スタンプは支払いを待たない)
   const res = await db().runTransaction(async (tx): Promise<DecideResult> => {
     const [e, req, mem, acct, reg, mine] = await Promise.all([tx.get(evRef(eventId)), tx.get(reqRef), tx.get(db().collection("members").doc(memberId)), tx.get(db().collection("accounting").doc(eventId)), tx.get(regRef), tx.get(evRef(eventId).collection("registrations").where("memberId", "==", memberId))]);
     if (!e.exists || !req.exists || req.data()?.status !== "pending" || !mem.exists) return "not_found";
     if (approve && acct.exists && acct.data()?.closed === true) return "closed";
+    tag = req.data()?.via === "tag";
     tx.update(reqRef, { status: approve ? "approved" : "rejected", decidedAt: now, decidedBy: by });
     // 承認待ちの間に、通常の申込で参加確定になっていた場合は、新しい申込を作らず、その申込を受付済みにする(二重登録なし)。
     const confirmed = mine.docs.find((d) => d.data().status === "confirmed");
     if (approve && confirmed) {
-      if (confirmed.data().checkedIn !== true) tx.update(confirmed.ref, { checkedIn: true, checkedInAt: now, checkInVia: "approved", updatedAt: now });
+      if (tag || confirmed.data().checkedIn !== true) tx.update(confirmed.ref, { checkedIn: true, checkedInAt: now, checkInVia: tag ? "tag" : "approved", updatedAt: now, ...(tag ? { tagCheckedAt: now } : {}) });
       settleId = confirmed.id;
     } else if (approve && (!reg.exists || reg.data()?.status !== "confirmed")) { // 固定IDの申込が取消済みなどで残っている場合も、受付済みの確定申込として作り直す
       tx.set(regRef, {
-        nickname: mem.data()!.nickname, members: [], partySize: 1, status: "confirmed", feeYen: (e.data() as { feeYen: number }).feeYen, checkedIn: true, checkedInAt: now, checkInVia: "approved",
-        paidYen: 0, source: "qr_walkin", memberId, offerExpiresAt: null, createdAt: now, updatedAt: now,
+        nickname: mem.data()!.nickname, members: [], partySize: 1, status: "confirmed", feeYen: (e.data() as { feeYen: number }).feeYen, checkedIn: true, checkedInAt: now, checkInVia: tag ? "tag" : "approved", ...(tag ? { tagCheckedAt: now } : {}),
+        paidYen: 0, source: tag ? "tag" : "qr_walkin", memberId, offerExpiresAt: null, createdAt: now, updatedAt: now,
       });
     }
     tx.set(evRef(eventId).collection("audit").doc(), { at: now, by, action: approve ? "walkin_approve" : "walkin_reject", memberId });

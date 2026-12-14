@@ -101,10 +101,10 @@ test("付け忘れ用QRは停止中: 正しい署名でも何も書かず、管�
   assert.equal(S.adminQrTokens("e1"), null);
 });
 
-test("会場タグ: 付与の関数はなく、URLはDBに触れず終了の案内へ移すだけ", () => {
+test("会場タグ: スタンプ側に付与の関数はなく、URLは受付(/checkin)への入口で、それ自体は何も書かない", () => {
   for (const name of ["tap", "tapBySport", "verifyTag", "currentTagToken", "bumpTagVersion", "adminStampTags"]) assert.equal(S[name], undefined, name);
   const route = readFileSync(new URL("../src/app/stamp/t/[sport]/[token]/route.ts", import.meta.url), "utf8");
-  assert.deepEqual(route.match(/^import .*$/gm), ['import { redirect } from "next/navigation";']);
-  assert.ok(route.includes('redirect("/stamp?tap=retired")'));
+  assert.doesNotMatch(route, /checkInMember|checkInGuest|settleVisitStamp|\.set\(|\.create\(/);
+  assert.ok(route.includes("`/checkin?s=${sport}`") && route.includes('"/stamp?tap=retired"'));
   assert.equal(existsSync(new URL("../src/app/admin/(protected)/stamp/CopyButton.tsx", import.meta.url)), false);
 });

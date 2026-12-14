@@ -1,15 +1,25 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/session";
 import { unreadCount } from "@/lib/repo/messages";
+import { listAllEvents } from "@/lib/repo/adminEvents";
+import { timeText, ymd } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminHome() {
   await requireAdmin(); // ページ単位でも検証する(レイアウトだけに頼らない)
   const unread = await unreadCount().catch(() => 0);
+  const today = ymd(new Date().toISOString());
+  const todays = (await listAllEvents().catch(() => [])).filter((e) => ymd(e.startAt) === today && e.status === "published").reverse();
   return (
     <main>
       <h1 className="text-xl font-bold">管理ホーム</h1>
+      {todays.length > 0 && (
+        <section className="mt-3 space-y-2">
+          <h2 className="font-semibold">今日のイベントの参加者一覧</h2>
+          {todays.map((e) => <Link key={e.id} href={`/admin/events/${e.id}/reception`} className="block rounded bg-black p-3 font-semibold text-white">{timeText(e.startAt)}〜 {e.title}</Link>)}
+        </section>
+      )}
       <ul className="mt-3 space-y-2">
         <li><Link href="/admin/events/new" className="block rounded bg-blue-700 p-3 text-center font-semibold text-white">＋ 新規作成</Link></li>
         <li><Link href="/admin/events" className="block rounded border p-3 font-semibold">イベント一覧</Link></li>

@@ -229,6 +229,8 @@ export async function applyStampDiscount(_eventId: string, _regId: string, _by: 
 // 付与は events/{id}/stampTaps/{memberId} を作るため、廃止した会場タグ・QRで過去に付いた回には重ねて付かない。
 // 参加費0円(無料券など)は、ポイントを付けるかが未確定のため付けない("hold")。何度呼んでも二重に付かない(冪等)。
 export type SettleResult = "awarded" | "already" | "waiting" | "hold" | "off" | "skip";
+// タグかざし受付(/checkin)をした申込(tagCheckedAt あり)は、支払いを待たない(2026-12-14 ユーザー決定)。それ以外の条件と二重付与の防止は同じ。
+// 申込に保存した印で決めるため、かざした直後の付与に失敗しても、あとの再試行で同じ条件になる。
 export async function settleVisitStamp(eventId: string, regId: string, now = Date.now()): Promise<SettleResult> {
   if (!validId(eventId) || !validId(regId)) return "skip";
   const regRef = eventRef(eventId).collection("registrations").doc(regId);
@@ -243,7 +245,7 @@ export async function settleVisitStamp(eventId: string, regId: string, now = Dat
     if (!mem.exists) return "skip"; // 削除されたメンバーのカードを作り直さない
     const due = (r.feeYen as number) * (r.partySize as number);
     if (!(due > 0)) return "hold";
-    if (r.checkedIn !== true || (r.paidYen ?? 0) < due) return "waiting";
+    if (r.checkedIn !== true || (!r.tagCheckedAt && (r.paidYen ?? 0) < due)) return "waiting";
     if (!cardEnabledOf(card.data())) return "off";
     // カードをONにする前の参加には、さかのぼって付けない(再確定でも同じ)。ONにした時刻が、イベント終了(+6時間)より後なら対象外。
     // カードの保存がまだ無い人は、いま作成する扱い(enabledAt = いま)。終了+6時間を過ぎたイベントには付けず、カードも作らない。
@@ -252,7 +254,7 @@ export async function settleVisitStamp(eventId: string, regId: string, now = Dat
     const sourceKey = `visit_${eventId}_${memberId}`, earned = ev.stampMultiplier;
     const plan = planAward(card.data(), earned, sourceKey, rewardsFromSnap(cfg));
     const cps = await prepCoupons(tx, memberId, sport, plan.coupons);
-    tx.create(tapRef(eventId, memberId), { memberId, eventId, sport, regId, at: now, via: "reception", earned, totalBefore: totalOf(plan.before), pointsAfter: plan.after.points, lapAfter: plan.after.lap });
+    tx.create(tapRef(eventId, memberId), { memberId, eventId, sport, regId, at: now, via: r.tagCheckedAt ? "checkin" : "reception", earned, totalBefore: totalOf(plan.before), pointsAfter: plan.after.points, lapAfter: plan.after.lap });
     const fields = { lap: plan.after.lap, points: plan.after.points, model: 2, visits: FieldValue.increment(1), lastTapAt: now, updatedAt: now };
     if (card.exists) tx.update(cardRef(memberId, sport), fields);
     else tx.create(cardRef(memberId, sport), { ...newCardFields(memberId, sport, now), ...fields });
@@ -266,7 +268,7 @@ export async function settleEventStamps(eventId: string, now = Date.now()): Prom
   if (!validId(eventId)) return 0;
   const regs = (await eventRef(eventId).collection("registrations").get()).docs.filter((d) => {
     const r = d.data();
-    return r.status === "confirmed" && r.checkedIn === true && typeof r.memberId === "string" && (r.feeYen as number) * (r.partySize as number) > 0 && (r.paidYen ?? 0) >= (r.feeYen as number) * (r.partySize as number);
+    return r.status === "confirmed" && r.checkedIn === true && typeof r.memberId === "string" && (r.feeYen as number) * (r.partySize as number) > 0 && (!!r.tagCheckedAt || (r.paidYen ?? 0) >= (r.feeYen as number) * (r.partySize as number));
   });
   let n = 0;
   for (const d of regs) { try { if ((await settleVisitStamp(eventId, d.id, now)) === "awarded") n++; } catch { /* 次回の表示で再試行 */ } }
