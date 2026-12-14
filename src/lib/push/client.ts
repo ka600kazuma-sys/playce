@@ -11,6 +11,7 @@ const CONFIG = {
 };
 const KEY = "playce_push"; // { owner, token }。この端末で ON にした会員の目印(別の会員には引き継がない)
 
+export const SUBSCRIBED_EVENT = "playce-push-subscribed";
 type Saved = { owner: string; token: string };
 export const readSaved = (): Saved | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? "null"); } catch { return null; } };
 export const clearSaved = () => localStorage.removeItem(KEY);
@@ -40,6 +41,14 @@ export async function subscribe(owner: string) {
   const token = await currentToken();
   await api("POST", { token, previous: readSaved()?.token });
   localStorage.setItem(KEY, JSON.stringify({ owner, token }));
+  window.dispatchEvent(new Event(SUBSCRIBED_EVENT)); // 主催者ログイン中なら、主催者宛ての登録もやり直す
+}
+
+// 主催者ログイン中の端末で通知が ON なら、主催者宛ての通知先として登録する(許可の画面は出さない)。
+export async function syncAdminPush() {
+  if (detectSupport() !== "ready" || Notification.permission !== "granted" || !readSaved()) return;
+  const token = await currentToken();
+  await fetch("/api/push/admin", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "playce" }, body: JSON.stringify({ token }) });
 }
 
 // この端末の対応状況(pushSupport の入力をブラウザから集める)。

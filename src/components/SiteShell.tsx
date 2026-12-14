@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons";
 import { badgeLabel, type Badge } from "@/lib/domain/messages";
 import PushOptIn from "./PushOptIn";
+import AdminPushSync from "./AdminPushSync";
 import { visibleMenu, type MenuItem } from "@/lib/menu";
 
 // 参加者向け画面の共通枠: 上部バー+左スライドメニュー。下部の固定ナビは設けない。
@@ -48,6 +49,7 @@ export function SiteShell({ isAdmin, memberNickname, pushOwner, children }: { is
 
   return (
     <>
+      {isAdmin && <AdminPushSync />}
       <div inert={open} className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 pb-6">
         <header className="grid grid-cols-[48px_1fr_100px] items-center border-b border-line pb-2 pt-[max(8px,env(safe-area-inset-top))]">
           <button ref={openerRef} type="button" aria-label="メニューを開く" aria-expanded={open} aria-controls="site-drawer" onClick={() => setOpen(true)} className="grid h-11 w-11 place-items-center rounded-xl hover:bg-tint"><Icon name="menu" /></button>

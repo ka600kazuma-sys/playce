@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireAdmin } from "@/lib/auth/session";
 import { unreadCount } from "@/lib/repo/messages";
+import AdminPushSync from "@/components/AdminPushSync";
 import { LogoutButton } from "./LogoutButton";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         </nav>
       </header>
       {children}
+      <AdminPushSync />
     </div>
   );
 }

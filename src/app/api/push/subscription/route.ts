@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { sameOriginOf } from "@/lib/auth/allowlist";
 import { MEMBER_COOKIE, getMember } from "@/lib/auth/member";
+import { SESSION_COOKIE, getAdmin } from "@/lib/auth/session";
+import { removeAdminSubscription } from "@/lib/repo/adminPush";
 import { allow } from "@/lib/repo/ratelimit";
 import { removeSubscription, saveSubscription } from "@/lib/repo/push";
 
@@ -22,6 +24,9 @@ async function handle(req: Request, op: "save" | "remove") {
     const r = op === "save"
       ? await saveSubscription(member.id, session, b.token, typeof b.previous === "string" ? b.previous : undefined)
       : await removeSubscription(member.id, b.token);
+    // 主催者の端末で通知を OFF にしたら、主催者宛ての通知も止める。
+    const admin = op === "remove" && r === "ok" && (await getAdmin()) ? (await cookies()).get(SESSION_COOKIE)?.value : undefined;
+    if (admin) await removeAdminSubscription(admin, b.token);
     return json(r === "ok" ? 200 : 400, { result: r });
   } catch {
     return json(500, { error: "処理できませんでした" });
