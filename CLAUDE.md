@@ -213,3 +213,9 @@ PLAYCEが主催するバドミントン・バレーボールなどのスポー�
 - テスト: `tests/checkin.test.mjs`。**未確認**: 実機NFC、実ブラウザの自動送信、実Firestore。
 
 - 2026-12-14: 連絡ページ(/contact)は、ログイン中のメンバーの送信者名を登録ニックネームに固定(サーバー側で決め、画面の値は使わない)。未ログインは自由入力。返信はスレッドの名前(初回送信時)のまま。テスト: `tests/contact-nickname.test.mjs`。
+
+## 2026-12-14 追加: 主催者パスワードの変更(`/admin/password`。ユーザー決定)
+- ログイン中の主催者は管理画面 `/admin/password`(ナビ「パスワード」・管理ホームから)でパスワードを変更できる。現在のパスワードは聞かない(忘れたときのため)。代わりにセッション再検証・回数制限5回/1時間(IPごと)・2回入力の一致確認。条件は従来どおり14文字以上・200文字以内・異なる文字6種類以上。
+- 保存は scrypt ハッシュのみ、Firestore `adminSettings/password`。優先順位は Firestore の変更分 > 環境変数 `ADMIN_PASSWORD_HASH`(初期分、Secret Manager 由来)。未変更なら従来と全く同じ。Firestore 読み取り失敗時は初期分へ戻さず fail-closed(旧パスワードの復活防止。セッション自体が Firestore 依存)。緊急復旧は当該ドキュメント削除で初期分へ戻る。詳細は `docs/access-control.md`。
+- 変更した本人のセッションは版(pwv)更新で維持(再ログイン不要、主催者向け通知の登録も継続)、他のセッションは削除。ログイン・セッション検証・主催者向け通知の宛先判定はすべて `effectiveAdminPasswordHash()`(`src/lib/repo/adminPassword.ts`)経由。
+- テスト: `tests/admin-password.test.mjs`(偽Firestore)。**未確認**: 実Firestore・実機での変更操作。

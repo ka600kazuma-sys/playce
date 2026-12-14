@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { sameOriginOf } from "@/lib/auth/allowlist";
 import { allow, requestIp } from "@/lib/repo/ratelimit";
-import { SESSION_COOKIE, SESSION_MAX_AGE_MS, adminPasswordHash } from "@/lib/auth/session";
+import { SESSION_COOKIE, SESSION_MAX_AGE_MS } from "@/lib/auth/session";
 import { fingerprint, verifyPassword } from "@/lib/domain/password";
+import { effectiveAdminPasswordHash } from "@/lib/repo/adminPassword";
 import { createSession } from "@/lib/repo/adminSessions";
 
 const secure = process.env.NODE_ENV === "production";
@@ -12,7 +13,9 @@ const deny = (status: number, message: string) => NextResponse.json({ error: mes
 export async function POST(req: Request) {
   if (!sameOriginOf(req.headers)) return deny(403, "forbidden");
   if (!(await allow("login", await requestIp(req.headers)))) return deny(429, "試行回数が多すぎます。10分ほど待ってからお試しください。");
-  const hash = adminPasswordHash();
+  // 管理画面で変更した分(Firestore)を優先し、無ければ環境変数の初期分。取得できないときは旧パスワードへ戻さず、準備不足として返す。
+  let hash: string;
+  try { hash = await effectiveAdminPasswordHash(); } catch { return deny(503, "ログインの準備ができていません。"); }
   if (!hash) return deny(503, "ログインの準備ができていません。");
   let password: unknown;
   try { password = (await req.json())?.password; } catch { return deny(400, "bad request"); }
