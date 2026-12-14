@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { listPublicEvents } from "@/lib/repo/events";
 import { getThreadSummary } from "@/lib/repo/messages";
 import { newFormToken } from "@/lib/repo/formtoken";
+import { getMemberForRender } from "@/lib/auth/member";
 import { THREAD_STATUS_LABEL, MAX_BODY, type ThreadView } from "@/lib/domain/messages";
 import { dateText, timeText } from "@/lib/format";
 import { forgetMessagesAction, sendMessageAction } from "./actions";
@@ -14,7 +15,8 @@ export default async function ContactPage({ searchParams }: { searchParams: Prom
   const { err } = await searchParams;
   const jar = await cookies();
   const tokens = jar.getAll().filter((c) => c.name.startsWith("msg_")).slice(0, 20).map((c) => c.value);
-  const [events, mine] = await Promise.all([
+  const [member, events, mine] = await Promise.all([
+    getMemberForRender(),
     listPublicEvents().catch(() => []),
     Promise.all(tokens.map(async (t) => { try { const v = await getThreadSummary(t); return v ? { t, v } : null; } catch { return null; } })),
   ]);
@@ -44,9 +46,16 @@ export default async function ContactPage({ searchParams }: { searchParams: Prom
         <input type="hidden" name="_t" value={formToken} />
         <div aria-hidden="true" style={{ position: "absolute", left: "-10000px" }}><label>ウェブサイト<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
         {err && <p role="alert" className="rounded border border-red-400 p-3 text-sm">{err}</p>}
-        <label className="block text-sm font-semibold">ニックネーム
-          <input name="nickname" required maxLength={30} className="mt-1 block w-full rounded border border-line p-3 text-base" autoComplete="off" />
-        </label>
+        {member ? (
+          // 登録名で固定(送信する値はサーバーが決めるため、name を付けない)
+          <label className="block text-sm font-semibold">ニックネーム(登録名で送ります)
+            <input readOnly value={member.nickname} className="mt-1 block w-full rounded border border-line bg-tint p-3 text-base text-soft" />
+          </label>
+        ) : (
+          <label className="block text-sm font-semibold">ニックネーム
+            <input name="nickname" required maxLength={30} className="mt-1 block w-full rounded border border-line p-3 text-base" autoComplete="off" />
+          </label>
+        )}
         <label className="block text-sm font-semibold">関係するイベント(任意)
           <select name="eventId" defaultValue="" className="mt-1 block w-full rounded border border-line p-3 text-base">
             <option value="">指定しない</option>
