@@ -12,6 +12,8 @@ export const SCOPES = {
   contact: { limit: 5, windowMs: 10 * 60 * 1000 }, // 主催者へのメッセージ送信・返信
   memberlogin: { limit: 10, windowMs: 10 * 60 * 1000 }, // 参加者のログイン(IPごと)
   nicklogin: { limit: 8, windowMs: 10 * 60 * 1000 },    // 参加者のログイン(ニックネームごと。分散した総当たり対策)
+  adminaccount: { limit: 10, windowMs: 10 * 60 * 1000 }, // 主催者アカウントの追加・パスワード操作(操作する人ごと)
+  adminenter: { limit: 30, windowMs: 10 * 60 * 1000 }, // 許可されたメンバーが管理者画面に入る(メンバーごと)
   signup: { limit: 5, windowMs: 10 * 60 * 1000 },       // 参加者の新規登録
   account: { limit: 10, windowMs: 10 * 60 * 1000 },     // ニックネーム・パスワードの変更
   transfer: { limit: 10, windowMs: 10 * 60 * 1000 },    // 引き継ぎコードの入力(IPごと。総当たり対策)

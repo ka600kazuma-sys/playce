@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireOwner } from "@/lib/auth/session";
 import { adminQrTokens, adminStampEvents, getTiers } from "@/lib/repo/stamps";
 import { QR_STAMP_ENABLED, STAMP_SPORTS, STAMP_SPORT_LABEL } from "@/lib/domain/stamps";
 import { dateText, timeText } from "@/lib/format";
@@ -8,12 +8,12 @@ import { QrCode } from "./QrCode";
 import { saveTiersAction } from "./actions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "スタンプカード | PLAYCE 管理", robots: { index: false, follow: false } };
+export const metadata = { title: "スタンプカード | PLAYCE 管理者画面", robots: { index: false, follow: false } };
 
 const ERR: Record<string, string> = { "1": "金額が正しくありません(0〜100000の整数)。", "2": "処理できませんでした。時間をおいて、もう一度お試しください。" };
 
 export default async function AdminStamp({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
-  await requireAdmin();
+  await requireOwner();
   const sp = await searchParams;
   const h = await headers();
   // 付け忘れ用QRに入れる、公開用のアドレス。Host は、本番では内部のアドレス(*.run.app。直接開くと Forbidden)のことがあるため使わない。本番は PUBLIC_ORIGIN、開発はヘッダー。

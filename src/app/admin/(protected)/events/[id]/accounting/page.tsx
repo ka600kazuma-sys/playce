@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireOwner } from "@/lib/auth/session";
 import { getEventAny } from "@/lib/repo/adminEvents";
 import { listPayments, listRegs } from "@/lib/repo/reception";
 import { getAccounting, listExpenses } from "@/lib/repo/accounting";
@@ -14,7 +14,7 @@ const yen = (n: number) => `${n.toLocaleString()}円`;
 const at = (ms: number) => `${dateText(new Date(ms).toISOString())} ${timeText(new Date(ms).toISOString())}`;
 
 export default async function Accounting({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string; ok?: string }> }) {
-  await requireAdmin();
+  await requireOwner();
   const { id } = await params;
   const sp = await searchParams;
   let e, regs, pays, exps, state;

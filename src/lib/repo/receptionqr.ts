@@ -77,7 +77,7 @@ export async function listWalkinRequests(eventId: string): Promise<WalkinRequest
     .sort((a, b) => a.at - b.at);
 }
 export type DecideResult = "ok" | "not_found" | "closed";
-export async function decideWalkin(eventId: string, memberId: string, approve: boolean, by: string, now = Date.now()): Promise<DecideResult> {
+export async function decideWalkin(eventId: string, memberId: string, approve: boolean, by: string, now = Date.now(), grant = true): Promise<DecideResult> {
   if (!validId(eventId) || !validId(memberId)) return "not_found";
   const reqRef = evRef(eventId).collection("walkinRequests").doc(memberId), regRef = evRef(eventId).collection("registrations").doc(`qr_${memberId}`);
   let settleId = `qr_${memberId}`;
@@ -102,7 +102,7 @@ export async function decideWalkin(eventId: string, memberId: string, approve: b
     tx.set(evRef(eventId).collection("audit").doc(), { at: now, by, action: approve ? "walkin_approve" : "walkin_reject", memberId });
     return "ok";
   });
-  if (res === "ok" && approve) { try { await settleVisitStamp(eventId, settleId, now); } catch { /* 冪等 */ } }
+  if (res === "ok" && approve && grant) { try { await settleVisitStamp(eventId, settleId, now, by); } catch { /* 冪等 */ } }
   return res;
 }
 

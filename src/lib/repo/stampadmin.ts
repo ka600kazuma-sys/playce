@@ -123,7 +123,7 @@ export async function adminCancelCoupon(couponId: string, reason: string, by: st
 export type UseResult = "ok" | "not_found" | "not_active" | "expired" | "same_day" | "group" | "already_has" | "closed" | "paid" | "sport" | "invalid";
 export async function redeemCoupon(eventId: string, regId: string, couponId: string, by: string, now = Date.now()): Promise<UseResult> {
   const r = await redeemCouponTx(eventId, regId, couponId, by, now);
-  if (r === "ok") { try { await settleVisitStamp(eventId, regId, now); } catch { /* 次の操作・受付画面の再確認で確定される(冪等) */ } } // 請求額が下がって、入金が足りた状態になった場合に、スタンプを確定する
+  if (r === "ok") { try { await settleVisitStamp(eventId, regId, now, by); } catch { /* 次の操作・受付画面の再確認で確定される(冪等) */ } } // 請求額が下がって、入金が足りた状態になった場合に、スタンプを確定する
   return r;
 }
 async function redeemCouponTx(eventId: string, regId: string, couponId: string, by: string, now: number): Promise<UseResult> {

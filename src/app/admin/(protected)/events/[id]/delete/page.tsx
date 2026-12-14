@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireOwner } from "@/lib/auth/session";
 import { getDeletionInfo, getEventAny } from "@/lib/repo/adminEvents";
 import { deletionBlock, STATUS_LABEL } from "@/lib/domain/events";
 import { dateText, timeText } from "@/lib/format";
@@ -9,7 +9,7 @@ import { deleteEventAction } from "../../actions";
 export const dynamic = "force-dynamic";
 
 export default async function DeleteEvent({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string }> }) {
-  await requireAdmin();
+  await requireOwner();
   const { id } = await params;
   const { err } = await searchParams;
   let e, info;

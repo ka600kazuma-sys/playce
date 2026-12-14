@@ -19,10 +19,11 @@ test("月送り(年またぎ)", () => {
   assert.deepEqual(shiftYm(2026, 12, 1), { y: 2027, m: 1 });
   assert.deepEqual(shiftYm(2026, 1, -1), { y: 2025, m: 12 });
 });
-test("メニュー: 参加者に主催者項目は出ず、主催者には主催者メニューが出る。準備中の項目は ready=false", () => {
+test("メニュー: 参加者に主催者項目は出ず、主催者には管理者画面の項目が出る。準備中の項目は ready=false", () => {
   const p = visibleMenu(false), a = visibleMenu(true);
   assert.ok(!p.some((i) => i.href?.startsWith("/admin") && i.href !== "/admin/login"));
   assert.ok(p.some((i) => i.href === "/admin/login")); assert.ok(!a.some((i) => i.href === "/admin/login")); assert.ok(a.some((i) => i.href === "/admin"));
   assert.equal(p.find((i) => i.href === "/soon/record")?.ready, false);
   assert.equal(p.find((i) => i.href === "/")?.ready, true);
+  assert.deepEqual([p.find((i) => i.id === "settings")?.href, p.find((i) => i.id === "settings")?.ready], ["/settings", true]);
 });

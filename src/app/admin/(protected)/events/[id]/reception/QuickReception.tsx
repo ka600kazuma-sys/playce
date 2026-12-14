@@ -10,9 +10,9 @@ const newOpId = () => `op${crypto.randomUUID().replaceAll("-", "")}`;
 
 // クイック受付: 読み込み済みの一覧で、受付チェックと全額支払いを記録する。
 // 通信が切れても端末(localStorage)に一時記録し、復旧後に同期する。競合は保留にして主催者が判断する。
-export function QuickReception({ eventId, regs }: { eventId: string; regs: Reg[] }) {
+export function QuickReception({ eventId, regs, money, queue = "" }: { eventId: string; regs: Reg[]; money: boolean; queue?: string }) {
   const router = useRouter();
-  const key = `playce.recq.${eventId}`;
+  const key = `playce.recq.${eventId}${queue}`; // queue: 人ごとのキュー(共有パスワードは従来のキー)
   const [ops, setOps] = useState<OfflineOp[]>([]);
   const [online, setOnline] = useState(true);
   const [q, setQ] = useState("");
@@ -31,7 +31,7 @@ export function QuickReception({ eventId, regs }: { eventId: string; regs: Reg[]
         ? { eventId, opId: op.opId, type: "checkin", regId: op.regId, value: op.value, expect: op.expect, force }
         : { eventId, opId: op.opId, type: "pay", regId: op.regId, amountYen: op.amountYen };
       const r = await fetch("/api/reception", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "playce" }, body: JSON.stringify(body) });
-      if (r.ok) return "ok"; if (r.status === 409) return "conflict"; if (r.status === 401 || r.status === 403) return "auth"; return "invalid";
+      if (r.ok) return "ok"; if (r.status === 409) return "conflict"; if (r.status === 401 || (r.status === 403 && op.type !== "pay")) return "auth"; return "invalid";
     } catch { return "network"; }
   }, [eventId]);
 
@@ -106,15 +106,15 @@ export function QuickReception({ eventId, regs }: { eventId: string; regs: Reg[]
                   onClick={() => enqueue({ opId: newOpId(), type: "checkin", regId: r.id, value: !r.checkedIn, expect: raw.checkedIn, label: `${r.nickname}の受付`, state: "pending" })}>
                   {r.checkedIn ? "受付済み(取り消す)" : "受付する"}
                 </button>
-                {r.balance > 0
+                {money && (r.balance > 0
                   ? <button type="button" className="rounded border px-4 py-2" onClick={() => enqueue({ opId: newOpId(), type: "pay", regId: r.id, amountYen: r.balance, label: `${r.nickname}の支払い`, state: "pending" })}>残額 {yen(r.balance)} を受け取る</button>
-                  : <span className="px-2 py-2 text-sm">支払い済み</span>}
+                  : <span className="px-2 py-2 text-sm">支払い済み</span>)}
               </div>
             </li>
           );
         })}
       </ul>
-      <p className="text-xs text-gray-500">一部だけの支払い・個別料金・取消・飛び入りは、下の通常のフォーム(オンライン時)で行います。</p>
+      <p className="text-xs text-gray-500">{money ? "一部だけの支払い・個別料金・取消・飛び入りは" : "取消・飛び入りは"}、下の通常のフォーム(オンライン時)で行います。</p>
     </section>
   );
 }

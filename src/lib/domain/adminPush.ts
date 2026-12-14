@@ -6,5 +6,5 @@ export const MESSAGE_PUSH = { title: "PLAYCE", body: "新しいメッセージ�
 
 export const shouldNotifyMessage = (lastAt: number | undefined, now: number) => !lastAt || now - lastAt >= MESSAGE_PUSH_INTERVAL_MS;
 
-// 主催者宛ての端末は、登録したときの主催者ログインが有効な間だけ対象(条件は isValidSession と同じ)。
+// 主催者宛ての端末は、登録したときの主催者ログインが有効な間だけ対象(期限とパスワードの版)。
 export const isLiveAdminSession = (s: { expiresAt: number; pwv: string } | undefined, pwv: string, now: number) => !!s && s.expiresAt > now && s.pwv === pwv;
