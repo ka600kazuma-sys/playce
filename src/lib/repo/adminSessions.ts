@@ -4,6 +4,9 @@ import { LEGACY_NAME, type AdminRole } from "@/lib/domain/adminAccount";
 import { isLiveAdminSession } from "@/lib/domain/adminPush";
 import { fingerprint } from "@/lib/domain/password";
 import { hashSecret, isTokenShape, newToken } from "@/lib/domain/registration";
+import { authSettingRef, effectiveAdminPasswordHash } from "@/lib/repo/adminPassword";
+
+export { authSettingRef };
 
 // 主催者のログインセッション。Cookieにはトークン、DBにはそのハッシュだけを保存する。
 // 有効期限つき。accountId は個人アカウント、memberId は利用を許可された登録メンバー、どちらもなければ共有パスワード(移行期間)。
@@ -12,10 +15,7 @@ import { hashSecret, isTokenShape, newToken } from "@/lib/domain/registration";
 export const SESSION_MS = 30 * 24 * 60 * 60 * 1000; // 30日(ログインした時点から固定。使っても延長しない)
 const col = () => db().collection("adminSessions");
 export const accountRef = (id: string) => db().collection("adminAccounts").doc(id);
-export const authSettingRef = () => db().collection("adminSettings").doc("auth");
 
-// 共有パスワードのハッシュ(Secret Manager)。参照する場所は、ここ1か所にする。
-export const legacyPasswordHash = () => process.env.ADMIN_PASSWORD_HASH ?? "";
 export const legacyDisabled = async () => (await authSettingRef().get()).data()?.legacyDisabled === true;
 // 共有パスワードのセッションが使えるか。停止中は不可。停止より前に作ったセッションは、再開しても復活しない。
 const legacyBlocked = async (createdAt: number) => {
@@ -68,10 +68,13 @@ export async function sessionOwner(s: SessionData | undefined, now = Date.now())
     const a = (await accountRef(s.accountId).get()).data();
     return a?.active === true && isLiveAdminSession(s, fingerprint(a.passwordHash), now) ? { id: s.accountId, name: a.name, role: "owner" } : null;
   }
-  const hash = legacyPasswordHash();
+  const hash = await effectiveAdminPasswordHash(); // 読めないときは例外(呼び出し側は、主催者として扱わない)
   if (!hash || !isLiveAdminSession(s, fingerprint(hash), now) || (await legacyBlocked(s.createdAt))) return null;
   return { id: null, name: LEGACY_NAME, role: "owner" }; // 共有パスワードは主催者として扱う(移行期間)
 }
+
+// 共有パスワードが未設定(設定ミス)で、共有パスワードのセッションを確かめられない状態。登録は消さずに残す。
+export const unverifiable = async (s: SessionData) => !s.accountId && !s.memberId && !(await effectiveAdminPasswordHash());
 
 // memberToken は、このリクエストの参加者 Cookie。メンバーの管理者セッションは、同じ本人のログインと一緒のときだけ使える。
 export async function getSessionOwner(token: string, memberToken?: string): Promise<Admin | null> {
@@ -82,7 +85,7 @@ export async function getSessionOwner(token: string, memberToken?: string): Prom
   const owner = await sessionOwner(s);
   if (owner?.member && (!memberToken || hashSecret(memberToken) !== s.memberSession)) return null;
   // 使えなくなったセッションは消す。共有パスワードが未設定(設定ミス)のときは残す。
-  if (!owner && (s.accountId || s.memberId || legacyPasswordHash())) await ref.delete().catch(() => {});
+  if (!owner && !(await unverifiable(s))) await ref.delete().catch(() => {});
   return owner;
 }
 

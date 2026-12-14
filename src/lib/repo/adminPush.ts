@@ -4,7 +4,7 @@ import { sendToTokens } from "@/lib/firebase/messaging";
 import { MESSAGE_PUSH, shouldNotifyMessage } from "@/lib/domain/adminPush";
 import { PUSH_BATCH, PUSH_MAX_DEVICES, isPushToken, shouldPrune } from "@/lib/domain/push";
 import { hashSecret } from "@/lib/domain/registration";
-import { sessionOwner, type SessionData } from "@/lib/repo/adminSessions";
+import { sessionOwner, unverifiable, type SessionData } from "@/lib/repo/adminSessions";
 
 // adminPushSubscriptions/{トークンのハッシュ}: { sessionId, token, updatedAt }。主催者の端末(会員向けの pushSubscriptions とは別)。
 // sessionId は主催者ログイン(adminSessions のID)。ログアウト・期限切れ・パスワード変更の後は送らず、次の送信時に削除する。
@@ -47,8 +47,11 @@ async function liveAdminSubscriptions(now: number) {
   for (const d of (await subs().get()).docs) {
     const s = d.data() as AdminSub;
     const ses = await db().collection("adminSessions").doc(s.sessionId).get();
-    if (await sessionOwner(ses.data() as SessionData | undefined, now)) live.push({ id: d.id, ...s });
-    else await deleteIfUnchanged(d.id, s);
+    const data = ses.data() as SessionData | undefined;
+    // 確かめられないとき(読み取りの失敗・共有パスワード未設定)は、送らず、登録も消さない(一時的な障害で宛先を失わない)。
+    const state = await (async () => ((await sessionOwner(data, now)) ? "live" : data && (await unverifiable(data)) ? "unknown" : "dead"))().catch(() => "unknown");
+    if (state === "live") live.push({ id: d.id, ...s });
+    else if (state === "dead") await deleteIfUnchanged(d.id, s);
   }
   return live.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, Math.min(PUSH_MAX_DEVICES, PUSH_BATCH));
 }

@@ -28,6 +28,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           {admin.role === "owner" && <Link href="/admin/accounts" className="rounded border px-3 py-1.5">管理者</Link>}
           {admin.role === "owner" && <Link href="/admin/audit" className="rounded border px-3 py-1.5">操作履歴</Link>}
           <Link href="/admin/messages" className="rounded border px-3 py-1.5">メッセージ{unread > 0 && <span className="ml-1 rounded bg-blue-600 px-1.5 py-0.5 text-xs text-white">{unread}</span>}</Link>
+          {admin.role === "owner" && <Link href="/admin/password" className="rounded border px-3 py-1.5">共有パスワード</Link>}
         </nav>
       </header>
       {children}

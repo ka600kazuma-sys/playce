@@ -69,4 +69,15 @@ Firestore / Storage の rules は全拒否のまま。参加者画面の更新�
 - 権限の確認はサーバー側(`requireOwner()`)。画面の非表示だけに頼らない。お金・権限に関わる操作を追加するときは `requireOwner()` を使う。
 - staff の受付操作ではスタンプを確定しない(支払い済みの分は、owner が受付画面を開いたときに確定)。
 - `adminAccounts` `adminAccountNames` `adminMembers` `adminSettings/auth` `adminAudit` はサーバー経由のみ(rules は全拒否のまま)。操作履歴は追記のみで、アプリに変更・削除の処理はない(Firebase コンソールでは可能)。
-- 締め出されたとき: Firebase コンソールで `adminSettings/auth` を削除すると、共有パスワードのログインが再び使える。共有パスワードも分からない場合は、Secret Manager のハッシュを差し替えて再公開する。
+- 締め出されたとき: 下の「緊急復旧」を参照。
+
+## 2026-12-14 追加(共有パスワードの変更)
+- 全ての操作ができる人(owner)は管理画面 `/admin/password` から共有パスワードを変更できる(staff は不可。共有パスワードのログインを停止中は変更不可。変更は操作履歴に残す。ログイン中のセッションからのみ。現在のパスワードは聞かない。回数制限5回/1時間・IPごと、2回入力の一致確認、14文字以上・200文字以内・異なる文字6種類以上)。
+- 保存するのは scrypt ハッシュのみで、置き場所は Firestore `adminSettings/password`(サーバー経由のみ、rules は全拒否のまま)。
+- 優先順位: `adminSettings/password` のハッシュが正しい形式で在ればそれを使い、無ければ初期分(環境変数 `ADMIN_PASSWORD_HASH`、Secret Manager `playce-admin-password-hash` 由来)を使う。変更するまでは従来と全く同じ挙動。
+- Firestore の読み取りに失敗したときは初期分へ戻さず、ログイン・セッション検証とも不可にする(fail-closed)。セッション自体が Firestore 依存のため、戻してもログインは維持できず、旧パスワードが一時的に復活する危険だけが残るため。
+- 変更した本人のセッションは維持され、ほかの共有パスワードのセッションは削除される。個人アカウント・許可メンバーのセッションは変わらない。本人の主催者向け通知の登録もそのまま使える。
+- 緊急復旧(Firebase コンソールで操作。どちらも個人アカウントと許可メンバーには影響しない):
+  - 共有パスワードのログインが停止されている: `adminSettings/auth` を削除する(停止が解除される)。
+  - 変更後の共有パスワードが分からない: `adminSettings/password` を削除すると、初期分(Secret Manager)に戻る。
+  - 初期分も分からない: `scripts/hash-admin-password.mjs` で新しいハッシュを作って Secret Manager を更新し、再ロールアウトしたうえで `adminSettings/password` を削除する(削除しないと変更後のハッシュが優先され続ける)。

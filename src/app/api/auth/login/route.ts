@@ -6,7 +6,8 @@ import { LEGACY_NAME, UNKNOWN_NAME } from "@/lib/domain/adminAccount";
 import { fingerprint, verifyPassword } from "@/lib/domain/password";
 import { findAccount } from "@/lib/repo/adminAccounts";
 import { record, type Actor } from "@/lib/repo/adminAudit";
-import { createSession, legacyDisabled, legacyPasswordHash } from "@/lib/repo/adminSessions";
+import { effectiveAdminPasswordHash } from "@/lib/repo/adminPassword";
+import { createSession, legacyDisabled } from "@/lib/repo/adminSessions";
 
 const secure = process.env.NODE_ENV === "production";
 const deny = (status: number, message: string) => NextResponse.json({ error: message }, { status, headers: { "Cache-Control": "no-store" } });
@@ -38,7 +39,8 @@ export async function POST(req: Request) {
       if (!a || !ok || !a.active) return fail(a ? { name: a.name, role: "owner" } : UNKNOWN_NAME);
       pwv = fingerprint(a.passwordHash); accountId = a.id; who = { name: a.name, role: "owner" };
     } else {
-      const hash = legacyPasswordHash();
+      // 管理画面で変更した分(Firestore)を優先し、無ければ環境変数の初期分。読めないときは旧パスワードへ戻さない(503)。
+      const hash = await effectiveAdminPasswordHash();
       if (!hash) return deny(503, "ログインの準備ができていません。名前を入力してお試しください。");
       if (!(await verifyPassword(password, hash))) return fail({ name: LEGACY_NAME, role: "owner" });
       if (await legacyDisabled()) return deny(401, "共有パスワードは停止されています。名前を入力してログインしてください。");

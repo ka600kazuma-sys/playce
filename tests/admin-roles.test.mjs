@@ -87,6 +87,7 @@ const receptionApi = await import("@/app/api/reception/route");
 const csv = await import("@/app/admin/(protected)/events/[id]/export/route");
 const { createMemberSession, deleteMemberSession } = await import("@/lib/repo/members");
 const { enterAdminAction } = await import("@/app/admin/enterAction");
+const PWA = await import("@/app/admin/(protected)/password/actions");
 const A = await import("@/app/admin/(protected)/accounts/actions");
 const R = await import("@/app/admin/(protected)/events/[id]/reception/actions");
 const C = await import("@/app/admin/(protected)/events/[id]/accounting/actions");
@@ -201,6 +202,7 @@ test("副主催者: お金・スタンプ・クーポン・アカウント管理
     メンバーの追加: () => M.addMemberAction(form({ nickname: "架空の追加", password: PW.next })),
     メンバーの改名: () => M.renameMemberAction("m1", form({ nickname: "架空の改名" })),
     利用の許可: () => A.grantMemberAction(form({ memberId: "m1", confirm: "on" })),
+    共有パスワードの変更: () => PWA.changePasswordAction(form({ password: PW.next, confirm: PW.next })),
     利用の停止: () => A.revokeMemberAction("mSub", form({ confirm: "on" })),
     自分の管理者パスワード: () => A.changePasswordAction(form({ current: PW.sub, password: PW.next, password2: PW.next })),
   };
@@ -440,4 +442,37 @@ test("許可したメンバーのパスワードを再設定すると、管理�
 
 test("ログインのフォームは、JavaScript が動かなくてもパスワードを URL に載せない", () => {
   assert.match(readFileSync(new URL("../src/app/admin/login/LoginForm.tsx", import.meta.url), "utf8"), /<form method="post"/);
+});
+
+test("共有パスワードの変更(画面の操作): staff は拒否、停止中は拒否、解除後は変更でき、新しい値でだけログインできる", async () => {
+  await setup();
+  const change = () => run(() => PWA.changePasswordAction(form({ password: PW.next, confirm: PW.next })));
+  asSession(T.sub);
+  assert.equal(await change(), "/admin?denied=1");
+  asSession(undefined);
+  assert.equal(await change(), "/admin/login");
+  asSession(T.boss);
+  await run(() => A.legacyLoginAction(true, form({ confirm: "on" })));
+  assert.equal(await change(), "/admin/password?err=stopped");
+  assert.equal(store.has("adminSettings/password"), false);
+  await run(() => A.legacyLoginAction(false, form({ confirm: "on" })));
+  assert.equal(await change(), "/admin/password?ok=1");
+  logged("架空ボス", "owner", /^共有パスワードを変更$/);
+  assert.equal((await getAdmin()).name, "架空ボス");
+  asSession(T.sub);
+  assert.equal((await getAdmin()).name, "架空サブ");
+  assert.equal((await login("", PW.legacy)).status, 401);
+  const fresh = await login("", PW.next);
+  assert.equal(fresh.status, 200);
+  logged("共有パスワード", "owner", /^ログイン$/);
+  asSession(fresh.token);
+  assert.equal((await getAdmin()).name, "共有パスワード");
+  assert.equal((await login("架空ボス", PW.boss)).status, 200, "個人アカウントのログインは変わらない");
+});
+
+test("共有パスワードの変更画面は requireOwner。ナビと管理ホームのリンクは staff に出さない", () => {
+  const read = (f) => readFileSync(new URL(`../src/app/admin/(protected)/${f}`, import.meta.url), "utf8");
+  for (const f of ["password/page.tsx", "password/actions.ts"]) assert.ok(read(f).includes("await requireOwner()") && !read(f).includes("requireAdmin"), f);
+  assert.match(read("layout.tsx"), /admin\.role === "owner" && <Link href="\/admin\/password"/);
+  assert.match(read("page.tsx"), /money && <li><Link href="\/admin\/password"/);
 });

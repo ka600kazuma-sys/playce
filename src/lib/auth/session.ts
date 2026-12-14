@@ -7,6 +7,11 @@ import { getSessionOwner } from "@/lib/repo/adminSessions";
 export const SESSION_COOKIE = "playce_admin";
 export { SESSION_MS as SESSION_MAX_AGE_MS } from "@/lib/repo/adminSessions";
 
+// Cookie に入っている主催者セッションのトークン(無ければ null)。共有パスワードの変更で本人のセッションを維持するために使う。
+export async function adminSessionToken(): Promise<string | null> {
+  return (await cookies()).get(SESSION_COOKIE)?.value ?? null;
+}
+
 // Cookie のセッションを、有効期限・パスワードの版・アカウントの有効状態まで含めて検証する。主催者でなければ null。
 // name は操作の記録に残す呼び名。id は個人アカウントのID(共有パスワードのログインは null)。
 export async function getAdmin() {
