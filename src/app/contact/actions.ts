@@ -7,6 +7,8 @@ import { hashSecret, isTokenShape } from "@/lib/domain/registration";
 import { addParticipantPost, createThread } from "@/lib/repo/messages";
 import { getPublicEvent } from "@/lib/repo/events";
 import { formSecret } from "@/lib/repo/formtoken";
+import { MEMBER_COOKIE } from "@/lib/auth/member";
+import { getMemberBySession } from "@/lib/repo/members";
 import { allow, requestIp } from "@/lib/repo/ratelimit";
 
 const BUSY = "短時間に操作が集中しています。しばらくしてからもう一度お試しください。";
@@ -31,7 +33,16 @@ export async function sendMessageAction(fd: FormData) {
   const fail = (m: string): never => redirect(`/contact?err=${encodeURIComponent(m)}`);
   const g = await guard(fd);
   if (g) fail(g);
-  const parsed = newThreadSchema.safeParse({ nickname: text(fd, "nickname"), body: text(fd, "body"), eventId: text(fd, "eventId") || undefined });
+  // ログイン中のメンバーは、登録しているニックネームで送る(画面から送られた名前は使わない)。
+  // 確認に失敗したときに入力値へ戻らないよう、エラーを握りつぶす getMember ではなく、直接確かめる。
+  let member;
+  try {
+    const session = (await cookies()).get(MEMBER_COOKIE)?.value;
+    member = session ? await getMemberBySession(session) : null;
+  } catch {
+    return fail("送信できませんでした。時間をおいて再度お試しください。");
+  }
+  const parsed = newThreadSchema.safeParse({ nickname: member ? member.nickname : text(fd, "nickname"), body: text(fd, "body"), eventId: text(fd, "eventId") || undefined });
   if (!parsed.success) fail(parsed.error.issues[0].message);
   const input = parsed.data!;
   let token: string;
