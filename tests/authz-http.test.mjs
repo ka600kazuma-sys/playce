@@ -77,3 +77,8 @@ test("メッセージ: 参加者向けの送信画面は未ログインで開け
   const miss = await get("/contact/t/" + "A".repeat(43)); assert.equal(miss.status, 404);
   const short = await get("/contact/t/short"); assert.equal(short.status, 404);
 });
+
+test("主催者ログイン画面から、カレンダーへ戻れる", { timeout: 60_000 }, async () => {
+  const r = await get("/admin/login"); assert.equal(r.status, 200);
+  assert.match(await r.text(), /<a [^>]*href="\/"[^>]*>← カレンダーに戻る<\/a>/);
+});
