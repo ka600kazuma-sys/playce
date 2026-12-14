@@ -12,7 +12,7 @@ export default async function RestorePage({ searchParams }: { searchParams: Prom
   return (
     <main className="mx-auto max-w-sm space-y-4 py-6">
       <h1 className="font-serif text-xl font-medium text-navy">アカウントの引き継ぎ</h1>
-      <p className="text-sm text-soft">機種変更などのときは、前の端末で「アカウント」画面から発行した引き継ぎコードを入力してください。コードは30分間、1回だけ使えます。引き継ぐと、前の端末のログインは解除されます。</p>
+      <p className="text-sm text-soft">機種変更などのときは、前の端末で「設定」画面から発行した引き継ぎコードを入力してください。コードは30分間、1回だけ使えます。引き継ぐと、前の端末のログインは解除されます。</p>
       <form action={redeemTransferAction} className="space-y-3 rounded-2xl border border-line p-4">
         <div aria-hidden="true" style={{ position: "absolute", left: "-10000px" }}><label>ウェブサイト<input name="website" tabIndex={-1} autoComplete="off" /></label></div>
         {sp.err && <p role="alert" className="rounded border border-red-400 p-3 text-sm">{sp.err}</p>}

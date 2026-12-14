@@ -26,4 +26,5 @@ test("メニュー: 参加者に主催者項目は出ず、主催者には管理
   assert.equal(p.find((i) => i.href === "/soon/record")?.ready, false);
   assert.equal(p.find((i) => i.href === "/")?.ready, true);
   assert.deepEqual([p.find((i) => i.id === "settings")?.href, p.find((i) => i.id === "settings")?.ready], ["/settings", true]);
+  assert.ok(!p.some((i) => i.href === "/stamp/settings"), "スタンプカード設定は設定画面から");
 });
