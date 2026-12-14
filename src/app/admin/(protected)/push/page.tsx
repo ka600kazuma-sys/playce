@@ -19,7 +19,7 @@ export default async function PushPage({ searchParams }: { searchParams: Promise
   const input = "mt-1 block w-full rounded border p-2 text-base";
   return (
     <main className="space-y-4">
-      <Link href="/admin" className="text-sm">← 管理ホーム</Link>
+      <Link href="/admin" className="text-sm">← 管理者画面</Link>
       <h1 className="text-xl font-bold">通知を送る</h1>
       {!process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY && <p className="rounded border border-red-400 p-3 text-sm">通知の設定(VAPID公開鍵)がまだのため、参加者は通知を ON にできません。</p>}
       {sp.sent !== undefined && <p role="status" className="rounded border border-blue-500 bg-blue-50 p-3 text-sm">送信しました。成功 {Number(sp.sent) || 0} 件 / 失敗 {Number(sp.failed) || 0} 件</p>}

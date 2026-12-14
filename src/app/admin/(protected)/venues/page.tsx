@@ -5,7 +5,7 @@ import { mapUrlProblem, searchUrl, venueKey } from "@/lib/domain/venues";
 import { deleteVenueAction, saveVenueAction } from "./actions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "会場 | PLAYCE 管理", robots: { index: false, follow: false } };
+export const metadata = { title: "会場 | PLAYCE 管理者画面", robots: { index: false, follow: false } };
 
 export default async function AdminVenues({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
   await requireAdmin();

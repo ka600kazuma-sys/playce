@@ -10,6 +10,8 @@ import {
 import { DEFAULT_LAP_REWARDS, cardEnabledOf, cardStateOf, couponUsable, newCardFields, parseLapRewards, planAward, totalOf, type CouponPlan, type LapRewards } from "@/lib/domain/stampcard2";
 import { formSecret } from "@/lib/repo/formtoken";
 import { listPublicEvents } from "@/lib/repo/events";
+import { SYSTEM_NAME } from "@/lib/domain/adminAccount";
+import { auditEntry, auditRef } from "@/lib/repo/adminAudit";
 
 // スタンプカード。保存先(すべてサーバー(Admin SDK)経由のみ。firestore.rules は全拒否のまま):
 //   stampCards/{メンバーID}_{競技}        … { memberId, sport, enabled, points(0〜5), createdAt, updatedAt, enabledAt? } 本人と主催者だけが読む
@@ -231,7 +233,8 @@ export async function applyStampDiscount(_eventId: string, _regId: string, _by: 
 export type SettleResult = "awarded" | "already" | "waiting" | "hold" | "off" | "skip";
 // タグかざし受付(/checkin)をした申込(tagCheckedAt あり)は、支払いを待たない(2026-12-14 ユーザー決定)。それ以外の条件と二重付与の防止は同じ。
 // 申込に保存した印で決めるため、かざした直後の付与に失敗しても、あとの再試行で同じ条件になる。
-export async function settleVisitStamp(eventId: string, regId: string, now = Date.now()): Promise<SettleResult> {
+// by は、受付・支払いの操作をした主催者(owner だけが渡る。副主催者の操作からは、この関数を呼ばない)。タグかざし受付と、本人の操作・再試行は「システム」として記録する。
+export async function settleVisitStamp(eventId: string, regId: string, now = Date.now(), by?: string): Promise<SettleResult> {
   if (!validId(eventId) || !validId(regId)) return "skip";
   const regRef = eventRef(eventId).collection("registrations").doc(regId);
   return db().runTransaction(async (tx): Promise<SettleResult> => {
@@ -259,6 +262,9 @@ export async function settleVisitStamp(eventId: string, regId: string, now = Dat
     if (card.exists) tx.update(cardRef(memberId, sport), fields);
     else tx.create(cardRef(memberId, sport), { ...newCardFields(memberId, sport, now), ...fields });
     writeCoupons(tx, cfg, { memberId, sport, eventId, sourceKey, coupons: cps, now, reason: "参加スタンプ" });
+    // 履歴は付与と同じトランザクション(付いたのに記録がない、を作らない)。
+    const how = r.tagCheckedAt ? "タグ受付" : "受付精算";
+    tx.create(auditRef(), auditEntry(!r.tagCheckedAt && by ? { name: by, role: "owner" } : SYSTEM_NAME, "stamp", `${String(r.nickname ?? "不明")}さんにスタンプ${earned}個を付与(${how}・イベント「${ev.title}」)`, now));
     return "awarded";
   });
 }

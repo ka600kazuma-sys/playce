@@ -7,7 +7,7 @@ import { currentNicknames } from "@/lib/repo/members";
 import { settleVisitStamp } from "@/lib/repo/stamps";
 
 // 受付・支払いのあと、スタンプの確定を試みる(順序不問・冪等。失敗しても受付・支払い自体は成功のまま)。
-const settle = async (eventId: string, regIds: string[]) => { for (const id of regIds) { try { await settleVisitStamp(eventId, id); } catch { /* 次の操作で再試行される */ } } };
+const settle = async (eventId: string, regIds: string[], by: string) => { for (const id of regIds) { try { await settleVisitStamp(eventId, id, Date.now(), by); } catch { /* 次の操作で再試行される */ } } };
 
 // 管理者専用。呼び出し側で requireAdmin() を済ませること。
 export type RegView = {
@@ -50,7 +50,8 @@ export type OpResult = "ok" | "not_found" | "invalid" | "closed";
 const acct = (id: string) => db().collection("accounting").doc(id);
 const isClosedSnap = (s: FirebaseFirestore.DocumentSnapshot) => s.exists && (s.data() as { closed?: boolean }).closed === true;
 
-export async function setCheckedIn(eventId: string, regId: string, value: boolean, by: string): Promise<OpResult> {
+// grant=false(副主催者の操作)は、スタンプを確定しない。主催者が受付画面を開いた時点で確定する。
+export async function setCheckedIn(eventId: string, regId: string, value: boolean, by: string, grant = true): Promise<OpResult> {
   if (!validId(eventId) || !validId(regId)) return "not_found";
   const ref = ev(eventId).collection("registrations").doc(regId);
   const res = await db().runTransaction(async (tx): Promise<OpResult> => {
@@ -60,7 +61,7 @@ export async function setCheckedIn(eventId: string, regId: string, value: boolea
     audit(tx, eventId, by, value ? "checkin" : "checkin_undo", { regId });
     return "ok";
   });
-  if (res === "ok" && value) await settle(eventId, [regId]);
+  if (res === "ok" && value && grant) await settle(eventId, [regId], by);
   return res;
 }
 
@@ -89,7 +90,7 @@ export async function recordPayment(eventId: string, key: string, allocations: {
     audit(tx, eventId, by, "payment", { paymentId: key, amountYen: total });
     return "ok";
   });
-  if (res === "ok") await settle(eventId, allocations.map((a) => a.regId)); // 再送(pay.exists)でも、取りこぼしの確定を試みる
+  if (res === "ok") await settle(eventId, allocations.map((a) => a.regId), by); // 再送(pay.exists)でも、取りこぼしの確定を試みる
   return res;
 }
 
@@ -127,7 +128,7 @@ export async function setFeeOverride(eventId: string, regId: string, feeYen: num
     audit(tx, eventId, by, "fee_override", { regId, from: r.feeYen, to: feeYen, reason });
     return "ok";
   });
-  if (res === "ok") await settle(eventId, [regId]); // 請求額が変わって、入金が足りた状態になった場合に、スタンプを確定する
+  if (res === "ok") await settle(eventId, [regId], by); // 請求額が変わって、入金が足りた状態になった場合に、スタンプを確定する
   return res;
 }
 
@@ -152,7 +153,7 @@ export async function addWalkIn(eventId: string, nickname: string, partySize: nu
 
 // オフラインで記録した受付チェックの同期。操作ID(opId)で二重実行を防ぎ、他端末で先に変更されていれば競合として返す(保留→主催者が判断)。
 export type CheckInOpResult = OpResult | "conflict";
-export async function applyCheckInOp(eventId: string, opId: string, regId: string, value: boolean, expect: boolean, force: boolean, by: string): Promise<CheckInOpResult> {
+export async function applyCheckInOp(eventId: string, opId: string, regId: string, value: boolean, expect: boolean, force: boolean, by: string, grant = true): Promise<CheckInOpResult> {
   if (!validId(eventId) || !validId(regId) || !validId(opId)) return "invalid";
   const ref = ev(eventId).collection("registrations").doc(regId), opRef = ev(eventId).collection("ops").doc(opId);
   const res = await db().runTransaction(async (tx): Promise<CheckInOpResult> => {
@@ -168,7 +169,7 @@ export async function applyCheckInOp(eventId: string, opId: string, regId: strin
     tx.create(opRef, { at: Date.now(), by, type: "checkin", regId });
     return "ok";
   });
-  if (res === "ok" && value) await settle(eventId, [regId]);
+  if (res === "ok" && value && grant) await settle(eventId, [regId], by);
   return res;
 }
 

@@ -7,7 +7,7 @@ import { dateText, timeText } from "@/lib/format";
 export const dynamic = "force-dynamic";
 
 export default async function AdminEvents({ searchParams }: { searchParams: Promise<{ err?: string; deleted?: string }> }) {
-  await requireAdmin();
+  const money = (await requireAdmin()).role === "owner";
   const { err, deleted } = await searchParams;
   let events: PublicEvent[] = [];
   let failed = false;
@@ -25,9 +25,9 @@ export default async function AdminEvents({ searchParams }: { searchParams: Prom
             <Link href={`/admin/events/${e.id}`} className="block flex-1 rounded border p-3">
               <div className="text-sm text-gray-500">{dateText(e.startAt)} {timeText(e.startAt)}〜{timeText(e.endAt)}</div>
               <div className="font-semibold">{e.title} <span className={`ml-1 rounded border px-1 text-xs font-normal ${e.status === "published" ? "border-green-600 text-green-700" : ""}`}>{STATUS_LABEL[e.status]}</span></div>
-              <div className="text-sm">{SPORT_LABEL[e.sport]} / {e.venue} / {e.feeYen.toLocaleString()}円</div>
+              <div className="text-sm">{SPORT_LABEL[e.sport]} / {e.venue}{money && ` / ${e.feeYen.toLocaleString()}円`}</div>
             </Link>
-            <Link href={`/admin/events/${e.id}/delete`} aria-label={`${e.title}を削除`} className="grid w-16 place-items-center rounded border border-red-300 text-sm text-red-700">削除</Link>
+            {money && <Link href={`/admin/events/${e.id}/delete`} aria-label={`${e.title}を削除`} className="grid w-16 place-items-center rounded border border-red-300 text-sm text-red-700">削除</Link>}
           </li>
         ))}
       </ul>

@@ -14,7 +14,7 @@ export default async function Messages() {
   const unreadCount = threads.filter((t) => t.unreadByAdmin).length;
   return (
     <main className="space-y-3">
-      <Link href="/admin" className="text-sm">← 管理ホーム</Link>
+      <Link href="/admin" className="text-sm">← 管理者画面</Link>
       <h1 className="text-xl font-bold">参加者からのメッセージ</h1>
       <p className="text-sm" data-testid="summary">未対応 <strong>{openCount}</strong>件 ・ 未読 <strong>{unreadCount}</strong>件 ・ 全{threads.length}件(新しい順)</p>
       {threads.length === 0 && <p className="text-sm text-gray-500">メッセージはまだありません。</p>}

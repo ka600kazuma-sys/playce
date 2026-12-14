@@ -1,3 +1,4 @@
+import { eventName, record, regName } from "@/lib/repo/adminAudit";
 import { getAdmin } from "@/lib/auth/session";
 import { sameOriginOf } from "@/lib/auth/allowlist";
 import { applyCheckInOp, recordPayment } from "@/lib/repo/reception";
@@ -17,11 +18,14 @@ export async function POST(req: Request) {
   if (!idOk(b.eventId) || !idOk(b.regId) || !isOpId(b.opId)) return json(400, { error: "invalid" });
   try {
     if (b.type === "checkin" && typeof b.value === "boolean" && typeof b.expect === "boolean") {
-      const r = await applyCheckInOp(b.eventId, b.opId, b.regId, b.value, b.expect, b.force === true, admin.email);
+      const r = await applyCheckInOp(b.eventId, b.opId, b.regId, b.value, b.expect, b.force === true, admin.name, admin.role === "owner");
+      if (r === "ok") await record(admin, "entry", async () => `${await eventName(b.eventId as string)}の${await regName(b.eventId as string, b.regId as string)}を${b.value ? "受付" : "受付取り消し"}(オフライン同期)`, `op_${b.eventId}_${b.opId}`);
       return json(r === "ok" ? 200 : r === "conflict" ? 409 : 400, { result: r });
     }
     if (b.type === "pay" && typeof b.amountYen === "number") {
-      const r = await recordPayment(b.eventId, b.opId, [{ regId: b.regId, amountYen: b.amountYen }], admin.email); // opId が冪等性キー
+      if (admin.role !== "owner") return json(403, { error: "この操作をする権限がありません" });
+      const r = await recordPayment(b.eventId, b.opId, [{ regId: b.regId, amountYen: b.amountYen }], admin.name); // opId が冪等性キー
+      if (r === "ok") await record(admin, "money", async () => `${await eventName(b.eventId as string)}の${await regName(b.eventId as string, b.regId as string)}から${b.amountYen}円を受け取り(オフライン同期)`, `pay_${b.eventId}_${b.opId}`);
       return json(r === "ok" ? 200 : 400, { result: r });
     }
     return json(400, { error: "invalid" });

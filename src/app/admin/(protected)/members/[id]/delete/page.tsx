@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireOwner } from "@/lib/auth/session";
 import { getMemberView } from "@/lib/repo/members";
 import { upcomingMemberRegistrations } from "@/lib/repo/registrations";
 import { deleteMemberAction } from "../../actions";
@@ -8,7 +8,7 @@ import { deleteMemberAction } from "../../actions";
 export const dynamic = "force-dynamic";
 
 export default async function DeleteMember({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ err?: string }> }) {
-  await requireAdmin();
+  await requireOwner();
   const { id } = await params;
   const { err } = await searchParams;
   let m, upcoming;

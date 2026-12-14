@@ -1,11 +1,11 @@
 import Link from "next/link";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireOwner } from "@/lib/auth/session";
 import { getStampSettings } from "@/lib/repo/stampadmin";
 import type { Reward } from "@/lib/domain/stampcard2";
 import { saveSettingsAction } from "../members/actions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "特典内容の設定 | PLAYCE 管理", robots: { index: false, follow: false } };
+export const metadata = { title: "特典内容の設定 | PLAYCE 管理者画面", robots: { index: false, follow: false } };
 
 function RewardInput({ k, label, r }: { k: string; label: string; r: Reward }) {
   return (
@@ -16,7 +16,7 @@ function RewardInput({ k, label, r }: { k: string; label: string; r: Reward }) {
   );
 }
 export default async function StampSettings({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string }> }) {
-  await requireAdmin();
+  await requireOwner();
   const sp = await searchParams;
   const { rewards: w, policy } = await getStampSettings();
   return (

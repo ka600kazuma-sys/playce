@@ -1,18 +1,18 @@
 import Link from "next/link";
-import { requireAdmin } from "@/lib/auth/session";
+import { requireOwner } from "@/lib/auth/session";
 import { REASONS, listMembersWithStamps, memberStamp, searchMembers } from "@/lib/repo/stampadmin";
 import { STAMP_SPORTS, STAMP_SPORT_LABEL } from "@/lib/domain/stamps";
 import { dateText, timeText } from "@/lib/format";
 import { adjustAction, cancelCouponAction, issueCouponAction } from "./actions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "会員のスタンプ操作 | PLAYCE 管理", robots: { index: false, follow: false } };
+export const metadata = { title: "会員のスタンプ操作 | PLAYCE 管理者画面", robots: { index: false, follow: false } };
 const yen = (n: number) => `${n.toLocaleString()}円`;
 const jt = (ms: number) => `${dateText(new Date(ms).toISOString())} ${timeText(new Date(ms).toISOString())}`;
 const KIND: Record<string, string> = { bonus: "ポイント付与(ボーナス)", revoke: "ポイント取り消し", coupon_issue: "クーポン発行", coupon_cancel: "クーポン取り消し", coupon_use: "クーポン使用" };
 
 export default async function AdminStampMembers({ searchParams }: { searchParams: Promise<{ q?: string; m?: string; ok?: string; err?: string; warn?: string }> }) {
-  await requireAdmin();
+  await requireOwner();
   const sp = await searchParams;
   const q = (sp.q ?? "").slice(0, 30);
   const hits = q ? await searchMembers(q).catch(() => []) : [];

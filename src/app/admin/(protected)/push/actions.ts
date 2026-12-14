@@ -1,4 +1,5 @@
 "use server";
+import { record } from "@/lib/repo/adminAudit";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/auth/session";
 import { parsePushTarget, pushMessageProblem, targetValue } from "@/lib/domain/push";
@@ -18,8 +19,9 @@ export async function sendPushAction(fd: FormData) {
   if (problem) fail(problem);
   if (!(await allow("pushsend", "admin"))) fail("短時間に送信が集中しています。しばらくしてからもう一度お試しください。");
   let r: SendResult;
-  try { r = await sendPush({ sendId: String(fd.get("sendId") ?? ""), target: target!, title, body, by: admin.email }); }
+  try { r = await sendPush({ sendId: String(fd.get("sendId") ?? ""), target: target!, title, body, by: admin.name }); }
   catch { return fail("送信を完了できませんでした。二重に送らないよう、先に下の履歴を確認してください。"); }
   if (r.result !== "ok") return fail(ERRORS[r.result]);
+  await record(admin, "message", `通知「${title.trim()}」を送信(成功${r.successCount}件・失敗${r.failureCount}件)`);
   go(`sent=${r.successCount}&failed=${r.failureCount}`);
 }

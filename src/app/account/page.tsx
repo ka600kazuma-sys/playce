@@ -71,8 +71,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <label className="block text-sm">もう一度入力<input type="password" name="again" required minLength={PW_MIN} maxLength={100} autoComplete="new-password" className={input} /></label>
         <button className="w-full rounded-2xl border border-line p-3">{hasPassword ? "変更する" : "設定する"}</button>
       </form>
-      <PushToggle owner={hashSecret(m.id).slice(0, 16)} />
-      <TransferIssuer />
+      <div id="push"><PushToggle owner={hashSecret(m.id).slice(0, 16)} /></div>
+      <div id="transfer"><TransferIssuer /></div>
       <form action={logoutAction}><button className="w-full rounded-2xl border border-red-300 p-3 text-red-700">ログアウト</button></form>
     </main>
   );
