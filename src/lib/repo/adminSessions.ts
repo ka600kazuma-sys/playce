@@ -4,7 +4,7 @@ import { hashSecret, isTokenShape, newToken } from "@/lib/domain/registration";
 
 // 主催者のログインセッション。Cookieにはトークン、DBにはそのハッシュだけを保存する。
 // 有効期限つき。パスワードを変えると(pwv が変わると)すべて無効になる。
-export const SESSION_MS = 8 * 60 * 60 * 1000;
+export const SESSION_MS = 30 * 24 * 60 * 60 * 1000; // 30日(ログインした時点から固定。使っても延長しない)
 const col = () => db().collection("adminSessions");
 
 export async function createSession(pwv: string): Promise<{ token: string }> {

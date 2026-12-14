@@ -1,10 +1,13 @@
 import "server-only";
 import { db } from "@/lib/firebase/admin";
+import { notifyAdminsOfMessage, resetMessagePush } from "@/lib/repo/adminPush";
 import { hashSecret, isTokenShape, newToken } from "@/lib/domain/registration";
 import { BADGE_MAX_COOKIES, MAX_POSTS, computeBadge, makeSnippet, nextStatusAfterPost, type Badge, type NewThread, type Post, type ThreadStatus, type ThreadView } from "@/lib/domain/messages";
 
 // 参加者向けはトークン(ハッシュ化してドキュメントIDに使う)でのみ参照する。管理者向けは呼び出し側で requireAdmin() を済ませること。
 const col = () => db().collection("messages");
+// 通知の送信は、投稿の応答を待たせすぎない(最大6秒)。
+const notifyWithin = (p: Promise<void>) => Promise.race([p.catch(() => {}), new Promise<void>((r) => setTimeout(r, 6000).unref?.())]);
 const validId = (id: string) => /^[a-f0-9]{64}$/.test(id);
 type Raw = Omit<ThreadView, "id" | "postCount"> & { postCount?: number };
 const toView = (id: string, d: Raw): ThreadView => ({ ...d, id, postCount: d.postCount ?? 0 });
@@ -22,6 +25,7 @@ export async function createThread(input: NewThread, eventTitle: string | null):
   });
   batch.create(ref.collection("posts").doc(), { at: now, from: "participant", body: input.body });
   await batch.commit();
+  await notifyWithin(notifyAdminsOfMessage(hash)); // 保存は確定済み。通知の失敗は送信に影響しない
   return { token };
 }
 
@@ -58,7 +62,11 @@ async function addPost(ref: FirebaseFirestore.DocumentReference, from: "particip
   });
 }
 export async function addParticipantPost(token: string, body: string): Promise<PostResult> {
-  return isTokenShape(token) ? addPost(col().doc(hashSecret(token)), "participant", body) : "not_found";
+  if (!isTokenShape(token)) return "not_found";
+  const id = hashSecret(token);
+  const r = await addPost(col().doc(id), "participant", body);
+  if (r === "ok") await notifyWithin(notifyAdminsOfMessage(id));
+  return r;
 }
 
 // ---- 管理者専用 ----
@@ -77,11 +85,14 @@ export async function openThreadAsAdmin(id: string): Promise<{ thread: ThreadVie
   const s = await ref.get();
   if (!s.exists) return null;
   const d = s.data() as Raw;
-  if (d.unreadByAdmin) await ref.update({ unreadByAdmin: false });
+  if (d.unreadByAdmin) { await ref.update({ unreadByAdmin: false }); await resetMessagePush(id); }
   return { thread: toView(s.id, { ...d, unreadByAdmin: false }), posts: await readPosts(ref) };
 }
 export async function addOrganizerPost(id: string, body: string): Promise<PostResult> {
-  return validId(id) ? addPost(col().doc(id), "organizer", body) : "not_found";
+  if (!validId(id)) return "not_found";
+  const r = await addPost(col().doc(id), "organizer", body);
+  if (r === "ok") await resetMessagePush(id);
+  return r;
 }
 export async function setThreadStatus(id: string, status: ThreadStatus): Promise<"ok" | "not_found"> {
   if (!validId(id)) return "not_found";

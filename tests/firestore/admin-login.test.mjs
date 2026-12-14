@@ -36,7 +36,7 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     assert.equal((await login(PW, ip(), { origin: "https://evil.example" })).status, 403);
     assert.equal((await fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PW }) })).status, 403); // Originなし
     const ok = await login(PW); assert.equal(ok.status, 200);
-    const sc = ok.headers.get("set-cookie"); assert.match(sc, /HttpOnly/i); assert.match(sc, /SameSite=strict/i); assert.match(sc, /Max-Age=28800/);
+    const sc = ok.headers.get("set-cookie"); assert.match(sc, /HttpOnly/i); assert.match(sc, /SameSite=strict/i); assert.match(sc, /Max-Age=2592000/);
     const c = cookieOf(ok); sessions.push(hashSecret(c));
     assert.ok(!(await ok.text()).includes(PW));
     const doc = (await db().collection("adminSessions").doc(hashSecret(c)).get()).data();      // DBにはトークンもパスワードも保存されない
