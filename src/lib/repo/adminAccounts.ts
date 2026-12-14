@@ -40,7 +40,11 @@ export async function findAccount(name: string): Promise<({ id: string } & Accou
 const DENIED = "この操作をする権限がありません";
 const STALE = "あなたのアカウントは、この操作ができない状態です。ログインし直してください";
 // 操作する人のログインが、いまも有効かを、同じトランザクションで確かめる(同時の無効化・停止・パスワード変更への対策)。
-const stillOwner = async (tx: FirebaseFirestore.Transaction, actor: Admin) => actor.role === "owner" && !!actor.ses && sessionStillCurrent(tx, actor.id, actor.ses);
+const stillOwner = async (tx: FirebaseFirestore.Transaction, actor: Admin) => {
+  if (actor.role !== "owner" || !actor.ses?.id) return false;
+  const s = (await tx.get(db().collection("adminSessions").doc(actor.ses.id))).data(); // ログアウト・期限切れ・版の更新
+  return !!s && s.expiresAt > Date.now() && s.pwv === actor.ses.pwv && sessionStillCurrent(tx, actor.id, actor.ses);
+};
 
 export async function createAccount(rawName: string, password: string, actor: Admin): Promise<Result> {
   if (actor.role !== "owner") return ng(DENIED);

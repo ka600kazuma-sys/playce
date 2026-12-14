@@ -501,3 +501,12 @@ test("有料の開催の競技は、staff が保存しても変わらない", as
   assert.equal(store.get(`events/${id}`).title, "架空の改題");
   assert.equal(store.get(`events/${id}`).sport, "badminton");
 });
+
+test("競合: 確認のあとでログアウトしたセッションでは、管理者を追加できない", async () => {
+  await setup();
+  asSession(T.boss);
+  const boss = await getAdmin();
+  await sessions.deleteSession(T.boss);
+  assert.equal((await accounts.createAccount("架空の追加", PW.next, boss)).ok, false);
+  assert.equal(account("架空の追加"), undefined);
+});

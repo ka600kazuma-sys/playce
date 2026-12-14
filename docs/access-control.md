@@ -77,8 +77,8 @@ Firestore / Storage の rules は全拒否のまま。参加者画面の更新�
 - 優先順位: `adminSettings/password` のハッシュが正しい形式で在ればそれを使い、無ければ初期分(環境変数 `ADMIN_PASSWORD_HASH`、Secret Manager `playce-admin-password-hash` 由来)を使う。変更するまでは従来と全く同じ挙動。
 - Firestore の読み取りに失敗したときは初期分へ戻さず、ログイン・セッション検証とも不可にする(fail-closed)。セッション自体が Firestore 依存のため、戻してもログインは維持できず、旧パスワードが一時的に復活する危険だけが残るため。
 - 変更した本人のセッションは維持され、ほかの共有パスワードのセッションは削除される。個人アカウント・許可メンバーのセッションは変わらない。本人の主催者向け通知の登録もそのまま使える。
-- 緊急復旧(Firebase コンソールで操作。どちらも個人アカウントと許可メンバーには影響しない):
+- 緊急復旧(Firebase コンソールで操作):
   - 共有パスワードのログインが停止されている: `adminSettings/auth` の `legacyDisabled` を false にする(文書は削除しない。停止前のログインが復活しないように、停止時刻を残すため)。
-  - `adminSettings/password` を削除するときは、`adminSessions` の文書もすべて削除する(古いログインが復活しないように。全員がログインし直しになる)。
+  - `adminSettings/password` を削除する場合は、**先に** `adminSessions` の文書をすべて削除する(順序を逆にすると、古いログインが復活する)。全員がログインし直しになる(個人アカウントと許可メンバーは、そのまま入り直せる)。
   - 変更後の共有パスワードが分からない: `adminSettings/password` を削除すると、初期分(Secret Manager)に戻る。
   - 初期分も分からない: `scripts/hash-admin-password.mjs` で新しいハッシュを作って Secret Manager を更新し、再ロールアウトしたうえで `adminSettings/password` を削除する(削除しないと変更後のハッシュが優先され続ける)。

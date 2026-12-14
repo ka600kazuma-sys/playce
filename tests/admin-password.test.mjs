@@ -165,3 +165,14 @@ test("競合: 失効したセッションでは変更できない。変更直後
   assert.ok(store.has(`adminSessions/${hashSecret(early)}`));
   assert.equal(store.has(`adminSessions/${hashSecret(stale)}`), false);
 });
+
+test("競合: 同じ端末から並行して変更しても、後の処理は上書きできない", async () => {
+  reset();
+  const mine = (await S.createSession(D.fingerprint(envHash))).token;
+  const actor = await S.getSessionOwner(mine);
+  const first = await D.hashPassword(NEW_PW);
+  await P.changeAdminPassword(first, mine, actor);
+  const second = await D.hashPassword("つぎの-架空パスワード-24680");
+  await assert.rejects(() => P.changeAdminPassword(second, mine, actor));
+  assert.equal(store.get("adminSettings/password").hash, first);
+});

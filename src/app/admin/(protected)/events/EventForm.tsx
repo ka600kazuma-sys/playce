@@ -4,7 +4,7 @@ import { toLocalInput } from "@/lib/format";
 const f = "mt-1 block w-full rounded border p-3 text-base";
 
 export function EventForm({ action, event, withRepeat, money }: { action: (fd: FormData) => Promise<void>; event?: EventInput; withRepeat?: boolean; money: boolean }) {
-  const sportLocked = !money && !!event && event.feeYen > 0; // 有料の開催の競技は、スタンプの付与先になるため
+  const sportLocked = !money && !!event; // 作成後の競技は、スタンプの付与先になるため
   return (
     <form action={action} className="space-y-3">
       <label className="block text-sm font-semibold">タイトル<input name="title" required maxLength={100} defaultValue={event?.title} className={f} /></label>

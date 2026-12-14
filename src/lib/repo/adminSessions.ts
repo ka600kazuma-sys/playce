@@ -29,7 +29,7 @@ export const grantedAdmin = async (memberId: string): Promise<{ name: string; gr
 
 export type SessionData = { createdAt: number; expiresAt: number; pwv: string; accountId?: string; memberId?: string; memberSession?: string; grantedAt?: number };
 // ses は、パスワードで入ったセッションの版(保存の直前の再確認に使う。画面へは渡さない)。
-export type Admin = { id: string | null; name: string; role: AdminRole; member?: boolean; ses?: { pwv: string; createdAt: number } };
+export type Admin = { id: string | null; name: string; role: AdminRole; member?: boolean; ses?: { id?: string; pwv: string; createdAt: number } };
 
 // createdAt は、停止状態を確かめる前の時刻を渡す(確認の直後に停止された場合も、使えないように)。
 export async function createSession(pwv: string, accountId?: string, createdAt = Date.now()): Promise<{ token: string }> {
@@ -84,6 +84,7 @@ export async function getSessionOwner(token: string, memberToken?: string): Prom
   const s = (await ref.get()).data() as SessionData | undefined;
   if (!s) return null;
   const owner = await sessionOwner(s);
+  if (owner?.ses) owner.ses.id = ref.id;
   if (owner?.member && (!memberToken || hashSecret(memberToken) !== s.memberSession)) return null;
   // 使えなくなったセッションは消す。共有パスワードが未設定(設定ミス)のときは残す。
   if (!owner && !(await unverifiable(s))) {
