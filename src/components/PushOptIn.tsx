@@ -39,8 +39,8 @@ export default function PushOptIn({ owner, path }: { owner: string; path: string
       await subscribe(owner);
       remember("on"); setView("none");
     } catch {
-      // 許可は済んだが登録に失敗(通信など)。案内は残し、この場で再試行できる。「あとで」で閉じれば二度と出ない。マイページの通知スイッチからも設定できる。
-      setError("通知を ON にできませんでした。もう一度お試しいただくか、あとからマイページで設定してください。");
+      // 許可は済んだが登録に失敗(通信など)。案内は残し、この場で再試行できる。「あとで」で閉じれば二度と出ない。設定画面の通知スイッチからも設定できる。
+      setError("通知を ON にできませんでした。もう一度お試しいただくか、あとから設定画面で設定してください。");
     } finally { setBusy(false); }
   }
 
@@ -50,12 +50,12 @@ export default function PushOptIn({ owner, path }: { owner: string; path: string
       {view === "ask" ? (
         <>
           <p className="text-sm">新しい開催の追加や、開催の変更・中止などを、この端末にお知らせします。</p>
-          <p className="text-xs text-soft">あとからマイページでも変更できます。</p>
+          <p className="text-xs text-soft">あとから設定画面でも変更できます。</p>
         </>
       ) : (
         <>
           <p className="text-sm">iPhone・iPad では、ホーム画面に追加すると通知を受け取れます(iOS 16.4以上)。</p>
-          <p className="text-xs text-soft">Safariの共有ボタン →「ホーム画面に追加」→ 追加したアイコンから開き、マイページで通知を ON にしてください。</p>
+          <p className="text-xs text-soft">Safariの共有ボタン →「ホーム画面に追加」→ 追加したアイコンから開き、設定画面で通知を ON にしてください。</p>
         </>
       )}
       {error && <p role="alert" className="rounded border border-red-400 bg-white p-2 text-sm">{error}</p>}

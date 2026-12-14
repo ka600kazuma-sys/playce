@@ -81,8 +81,8 @@ export async function renameAction(fd: FormData) {
 // 設定後、パスワードで入っていた端末だけ新しいセッションに入れ替える。ニックネームだけで入った端末(アプリ)は、そのまま有効。
 export async function setPasswordAction(fd: FormData) {
   const m = await getMember();
-  if (!m) redirect("/login?next=/account");
-  const fail = (msg: string): never => redirect(`/account?err=${enc(msg)}`);
+  if (!m) redirect("/login?next=/settings");
+  const fail = (msg: string): never => redirect(`/settings?err=${enc(msg)}`);
   if (!(await allow("account", await requestIp())) || !(await allow("pwset", m!.id))) fail(BUSY);
   const next = text(fd, "password"), again = text(fd, "again"), current = text(fd, "current");
   if (next !== again) fail("確認用の入力が一致しません。");
@@ -99,5 +99,5 @@ export async function setPasswordAction(fd: FormData) {
     await setMemberCookie((await createMemberSession(m!.id, r.passwordHash)).token);
     await deleteMemberSession(cur).catch(() => {});
   }
-  redirect("/account?done=password");
+  redirect("/settings?done=password");
 }

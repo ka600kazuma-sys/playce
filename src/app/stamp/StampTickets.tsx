@@ -55,7 +55,7 @@ function Ticket({ m, notice, animate }: { m: TicketModel; notice: Notice | null;
         <div className="st-bar"><div className="st-barcode" aria-hidden="true" /><div className="st-serial">No. {m.serial}</div></div>
       </div>
       {notice && <div className="st-notice" role="status">{notice.text}</div>}
-      <div className="st-offmark"><span>スタンプカードはOFFです<small>メニューの「スタンプカード設定」でONにできます</small></span></div>
+      <div className="st-offmark"><span>スタンプカードはOFFです<small>メニューの「設定」からONにできます</small></span></div>
     </div>
   );
 }

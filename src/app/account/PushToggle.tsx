@@ -61,7 +61,7 @@ export default function PushToggle({ owner }: { owner: string }) {
       {support === "ios-install" && (
         <div className="space-y-1 text-sm">
           <p>ホーム画面に追加すると通知を受け取れます(iOS 16.4以上)。</p>
-          <p className="text-xs text-soft">Safariの共有ボタン →「ホーム画面に追加」→ 追加したアイコンから開き、マイページで ON にしてください。ログインを求められる場合があるため、先にパスワードを設定しておくと安心です。</p>
+          <p className="text-xs text-soft">Safariの共有ボタン →「ホーム画面に追加」→ 追加したアイコンから開き、設定画面で ON にしてください。ログインを求められる場合があるため、先にパスワードを設定しておくと安心です。</p>
         </div>
       )}
       {support === "unsupported" && <p className="text-sm text-soft">このブラウザでは通知を利用できません。SafariやChromeで開くか、端末のOSを更新してください(iPhoneは iOS 16.4以上)。</p>}

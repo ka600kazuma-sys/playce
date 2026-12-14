@@ -391,11 +391,17 @@ test("共有パスワードを扱う管理画面・操作は、全ての操作�
   }
 });
 
-test("設定画面(静的): 既存の画面への導線とログアウトがあり、独自の操作は持たない", () => {
+test("設定画面(静的): 設定は /settings に一本化し、マイページとメニューに同じ入口を置かない", () => {
   const read = (f) => readFileSync(new URL(`../src/app/${f}`, import.meta.url), "utf8");
   const settings = read("settings/page.tsx"), account = read("account/page.tsx");
-  for (const href of ["/stamp/settings", "/account#push", "/account#password", "/account#transfer"]) assert.ok(settings.includes(`"${href}"`), href);
-  for (const id of ["push", "password", "transfer"]) assert.ok(account.includes(`id="${id}"`), id);
+  const menu = readFileSync(new URL("../src/lib/menu.ts", import.meta.url), "utf8");
+  assert.ok(settings.includes('"/stamp/settings"'));
+  for (const id of ["push", "password", "transfer"]) {
+    assert.ok(settings.includes(`id="${id}"`), id);
+    assert.ok(!account.includes(`id="${id}"`), id);
+  }
+  assert.ok(!account.includes("logoutAction"), "ログアウトは設定画面だけ");
+  assert.ok(!menu.includes('"/stamp/settings"'), "メニューにスタンプカード設定の直行入口を置かない");
   assert.match(settings, /requireMember\("\/settings"\)/);
   assert.match(settings, /action=\{logoutAction\}/);
   assert.ok(!settings.includes("use server"));
@@ -433,7 +439,7 @@ test("許可したメンバーのパスワードを再設定すると、管理�
   // 許可し直しても、再設定より前からの端末では入れない。ログインし直せば入れる。
   asSession(T.boss);
   await run(() => A.grantMemberAction(form({ memberId: "mSub", confirm: "on" })));
-  assert.match((await enter(T.member)).to, /^\/account\?err=/);
+  assert.match((await enter(T.member)).to, /^\/settings\?err=/);
   asSession(T.sub);
   assert.equal(await getAdmin(), null);
   await new Promise((r) => setTimeout(r, 5));
