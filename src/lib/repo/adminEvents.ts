@@ -65,7 +65,7 @@ export async function createEvents(inputs: EventInput[], by: string): Promise<st
 
 // 更新。変更前後の差分(料金・日時・状態など)を履歴に保存する。
 // 開始日時が変わった場合(延期・日程変更)は、既存の申込を維持したまま、参加継続の意思確認(reconfirm)を求める。
-// staff=副主催者の保存: 参加費・スタンプ倍率はいまの値のまま。参加費0円の開催を、非公開から公開側へは変えられない("needs_fee")。
+// staff=副主催者の保存: 参加費・スタンプ倍率はいまの値のまま。有料の開催は競技も変えない(スタンプの付与先になるため)。参加費0円の開催を、非公開から公開側へは変えられない("needs_fee")。
 export async function updateEvent(id: string, input: EventInput, by: string, { staff = false }: { staff?: boolean } = {}): Promise<"ok" | "not_found" | "needs_fee"> {
   if (!validId(id)) return "not_found";
   const ref = col().doc(id);
@@ -76,7 +76,7 @@ export async function updateEvent(id: string, input: EventInput, by: string, { s
     const p = cur.exists ? eventSchema.safeParse(cur.data()) : null;
     if (!p?.success) return "not_found" as const;
     if (staff) {
-      input = { ...input, feeYen: p.data.feeYen, stampMultiplier: p.data.stampMultiplier };
+      input = { ...input, feeYen: p.data.feeYen, stampMultiplier: p.data.stampMultiplier, sport: p.data.feeYen > 0 ? p.data.sport : input.sport };
       if (input.feeYen === 0 && !PUBLIC_STATUSES.includes(p.data.status) && PUBLIC_STATUSES.includes(input.status)) return "needs_fee" as const;
     }
     const changes = diff(p.data, input);

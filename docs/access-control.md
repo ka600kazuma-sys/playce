@@ -78,6 +78,7 @@ Firestore / Storage の rules は全拒否のまま。参加者画面の更新�
 - Firestore の読み取りに失敗したときは初期分へ戻さず、ログイン・セッション検証とも不可にする(fail-closed)。セッション自体が Firestore 依存のため、戻してもログインは維持できず、旧パスワードが一時的に復活する危険だけが残るため。
 - 変更した本人のセッションは維持され、ほかの共有パスワードのセッションは削除される。個人アカウント・許可メンバーのセッションは変わらない。本人の主催者向け通知の登録もそのまま使える。
 - 緊急復旧(Firebase コンソールで操作。どちらも個人アカウントと許可メンバーには影響しない):
-  - 共有パスワードのログインが停止されている: `adminSettings/auth` を削除する(停止が解除される)。
+  - 共有パスワードのログインが停止されている: `adminSettings/auth` の `legacyDisabled` を false にする(文書は削除しない。停止前のログインが復活しないように、停止時刻を残すため)。
+  - `adminSettings/password` を削除するときは、`adminSessions` の文書もすべて削除する(古いログインが復活しないように。全員がログインし直しになる)。
   - 変更後の共有パスワードが分からない: `adminSettings/password` を削除すると、初期分(Secret Manager)に戻る。
   - 初期分も分からない: `scripts/hash-admin-password.mjs` で新しいハッシュを作って Secret Manager を更新し、再ロールアウトしたうえで `adminSettings/password` を削除する(削除しないと変更後のハッシュが優先され続ける)。

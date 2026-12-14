@@ -117,8 +117,8 @@ const audits = () => [...store].filter(([k]) => k.startsWith("adminAudit/")).map
 
 test("変更: 個人アカウントの人が変えても、個人・許可メンバーのセッションはそのまま。共有のセッションは全て無効。履歴に誰が変えたかが残る", async () => {
   reset();
-  const accountPwv = D.fingerprint(await D.hashPassword("かくう-個人アカウント-12345"));
-  store.set("adminAccounts/a1", { name: "架空主催", active: true, passwordHash: "x" });
+  const accountHash = await D.hashPassword("かくう-個人アカウント-12345"), accountPwv = D.fingerprint(accountHash);
+  store.set("adminAccounts/a1", { name: "架空主催", active: true, passwordHash: accountHash });
   const mine = (await S.createSession(accountPwv, "a1")).token;
   const otherAccount = (await S.createSession(accountPwv, "a2")).token;
   store.set("adminSessions/member", { memberId: "m1", pwv: "", expiresAt: Date.now() + 60_000 });
@@ -135,8 +135,8 @@ test("変更: 個人アカウントの人が変えても、個人・許可メン
 
 test("変更: 共有パスワードのログインを停止中は変更できず、解除後は変更できる。許可メンバーのセッションでは変更できない", async () => {
   reset();
-  store.set("adminAccounts/a1", { name: "架空主催", active: true, passwordHash: "x" });
-  const mine = (await S.createSession("v", "a1")).token;
+  store.set("adminAccounts/a1", { name: "架空主催", active: true, passwordHash: envHash });
+  const mine = (await S.createSession(D.fingerprint(envHash), "a1")).token;
   const newHash = await D.hashPassword(NEW_PW);
   store.set("adminSettings/auth", { legacyDisabled: true, stoppedAt: Date.now() });
   await assert.rejects(() => P.changeAdminPassword(newHash, mine, ACTOR));
@@ -148,4 +148,20 @@ test("変更: 共有パスワードのログインを停止中は変更できず
   assert.equal(store.has("adminSettings/password"), false);
   await P.changeAdminPassword(newHash, mine, ACTOR);
   assert.equal(await P.effectiveAdminPasswordHash(), newHash);
+});
+
+test("競合: 失効したセッションでは変更できない。変更直後に新パスワードで入った端末は、後片付けで消えない", async () => {
+  reset();
+  const stale = (await S.createSession(D.fingerprint(envHash))).token;
+  const newHash = await D.hashPassword(NEW_PW);
+  store.set("adminSettings/password", { hash: newHash, updatedAt: 1 }); // 認証の確認のあとで、ほかの人が変更した
+  const other = await D.hashPassword("べつの-架空パスワード-13579");
+  await assert.rejects(() => P.changeAdminPassword(other, stale, ACTOR));
+  assert.equal(store.get("adminSettings/password").hash, newHash);
+  const mine = (await S.createSession(D.fingerprint(newHash))).token;
+  const next = await D.hashPassword("つぎの-架空パスワード-24680");
+  const early = (await S.createSession(D.fingerprint(next))).token; // 保存の直後にログインした端末にあたる
+  await P.changeAdminPassword(next, mine, ACTOR);
+  assert.ok(store.has(`adminSessions/${hashSecret(early)}`));
+  assert.equal(store.has(`adminSessions/${hashSecret(stale)}`), false);
 });

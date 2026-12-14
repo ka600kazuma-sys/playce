@@ -150,7 +150,7 @@ test("移行: 導入前からのログイン(accountId なしのセッション)
   await setup();
   const old = await sessions.createSession(fingerprint(process.env.ADMIN_PASSWORD_HASH));
   asSession(old.token);
-  assert.deepEqual(await getAdmin(), { id: null, name: "共有パスワード", role: "owner" });
+  { const a = await getAdmin(); assert.deepEqual([a.id, a.name, a.role], [null, "共有パスワード", "owner"]); }
   const all = JSON.stringify([...store]);
   for (const p of Object.values(PW)) assert.ok(!all.includes(p), "平文のパスワードが保存されている");
   logged("共有パスワード", "owner", /「架空ボス」を管理者に追加\(権限: 全ての操作ができる\)/);
@@ -475,4 +475,29 @@ test("共有パスワードの変更画面は requireOwner。ナビと管理ホ�
   for (const f of ["password/page.tsx", "password/actions.ts"]) assert.ok(read(f).includes("await requireOwner()") && !read(f).includes("requireAdmin"), f);
   assert.match(read("layout.tsx"), /admin\.role === "owner" && <Link href="\/admin\/password"/);
   assert.match(read("page.tsx"), /money && <li><Link href="\/admin\/password"/);
+});
+
+test("競合: 確認のあとで停止・パスワード変更・無効化があれば、管理者の追加も停止の解除もできない", async () => {
+  await setup();
+  asSession(T.legacy);
+  const shared = await getAdmin();
+  asSession(T.boss);
+  const boss = await getAdmin();
+  await run(() => A.legacyLoginAction(true, form({ confirm: "on" })));
+  assert.equal((await accounts.createAccount("架空の追加", PW.next, shared)).ok, false);
+  assert.equal((await accounts.setLegacyDisabled(false, shared)).ok, false);
+  assert.equal(store.get("adminSettings/auth").legacyDisabled, true);
+  const [key, value] = account("架空ボス");
+  store.set(key, { ...value, passwordHash: await hashPassword(PW.next) });
+  assert.equal((await accounts.createAccount("架空の追加", PW.sub, boss)).ok, false);
+});
+
+test("有料の開催の競技は、staff が保存しても変わらない", async () => {
+  await setup();
+  asSession(T.sub);
+  const id = "paid1";
+  store.set(`events/${id}`, { ...EVENT });
+  await run(() => E.updateEventAction(id, eventForm({ sport: "volleyball", title: "架空の改題" })));
+  assert.equal(store.get(`events/${id}`).title, "架空の改題");
+  assert.equal(store.get(`events/${id}`).sport, "badminton");
 });

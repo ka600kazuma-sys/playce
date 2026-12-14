@@ -28,7 +28,8 @@ export const grantRef = (memberId: string) => db().collection("adminMembers").do
 export const grantedAdmin = async (memberId: string): Promise<{ name: string; grantedAt: number } | null> => ((await grantRef(memberId).get()).data() as { name: string; grantedAt: number } | undefined) ?? null;
 
 export type SessionData = { createdAt: number; expiresAt: number; pwv: string; accountId?: string; memberId?: string; memberSession?: string; grantedAt?: number };
-export type Admin = { id: string | null; name: string; role: AdminRole; member?: boolean };
+// ses は、パスワードで入ったセッションの版(保存の直前の再確認に使う。画面へは渡さない)。
+export type Admin = { id: string | null; name: string; role: AdminRole; member?: boolean; ses?: { pwv: string; createdAt: number } };
 
 // createdAt は、停止状態を確かめる前の時刻を渡す(確認の直後に停止された場合も、使えないように)。
 export async function createSession(pwv: string, accountId?: string, createdAt = Date.now()): Promise<{ token: string }> {
@@ -66,11 +67,11 @@ export async function sessionOwner(s: SessionData | undefined, now = Date.now())
   if (s.memberId) return memberOwner(s, now);
   if (s.accountId) {
     const a = (await accountRef(s.accountId).get()).data();
-    return a?.active === true && isLiveAdminSession(s, fingerprint(a.passwordHash), now) ? { id: s.accountId, name: a.name, role: "owner" } : null;
+    return a?.active === true && isLiveAdminSession(s, fingerprint(a.passwordHash), now) ? { id: s.accountId, name: a.name, role: "owner", ses: { pwv: s.pwv, createdAt: s.createdAt } } : null;
   }
   const hash = await effectiveAdminPasswordHash(); // 読めないときは例外(呼び出し側は、主催者として扱わない)
   if (!hash || !isLiveAdminSession(s, fingerprint(hash), now) || (await legacyBlocked(s.createdAt))) return null;
-  return { id: null, name: LEGACY_NAME, role: "owner" }; // 共有パスワードは主催者として扱う(移行期間)
+  return { id: null, name: LEGACY_NAME, role: "owner", ses: { pwv: s.pwv, createdAt: s.createdAt } }; // 共有パスワードは主催者として扱う(移行期間)
 }
 
 // 共有パスワードが未設定(設定ミス)で、共有パスワードのセッションを確かめられない状態。登録は消さずに残す。
@@ -85,7 +86,10 @@ export async function getSessionOwner(token: string, memberToken?: string): Prom
   const owner = await sessionOwner(s);
   if (owner?.member && (!memberToken || hashSecret(memberToken) !== s.memberSession)) return null;
   // 使えなくなったセッションは消す。共有パスワードが未設定(設定ミス)のときは残す。
-  if (!owner && !(await unverifiable(s))) await ref.delete().catch(() => {});
+  if (!owner && !(await unverifiable(s))) {
+    // 確認している間に版が更新されたセッション(本人のパスワード変更)は消さない。
+    await db().runTransaction(async (tx) => { if ((await tx.get(ref)).data()?.pwv === s.pwv) tx.delete(ref); }).catch(() => {});
+  }
   return owner;
 }
 

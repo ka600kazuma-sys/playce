@@ -3,6 +3,7 @@ import { db } from "@/lib/firebase/admin";
 import { PERMISSION_LABEL, adminNameKey, adminNameProblem, normalizeAdminName } from "@/lib/domain/adminAccount";
 import { fingerprint, hashPassword, passwordProblem, verifyPassword } from "@/lib/domain/password";
 import { hashSecret } from "@/lib/domain/registration";
+import { sessionStillCurrent } from "@/lib/repo/adminPassword";
 import { auditEntry, auditRef } from "@/lib/repo/adminAudit";
 import { accountRef, authSettingRef, deleteAccountSessions, deleteMemberAdminSessions, grantRef, type Admin } from "@/lib/repo/adminSessions";
 
@@ -38,12 +39,8 @@ export async function findAccount(name: string): Promise<({ id: string } & Accou
 
 const DENIED = "この操作をする権限がありません";
 const STALE = "あなたのアカウントは、この操作ができない状態です。ログインし直してください";
-// 操作する人が、いまも有効な主催者かを、同じトランザクションで確かめる(同時の無効化対策)。共有パスワード(id なし)は確認済み。
-const stillOwner = async (tx: FirebaseFirestore.Transaction, actor: Admin) => {
-  if (actor.role !== "owner") return false;
-  if (!actor.id) return true;
-  return (await tx.get(accountRef(actor.id))).data()?.active === true;
-};
+// 操作する人のログインが、いまも有効かを、同じトランザクションで確かめる(同時の無効化・停止・パスワード変更への対策)。
+const stillOwner = async (tx: FirebaseFirestore.Transaction, actor: Admin) => actor.role === "owner" && !!actor.ses && sessionStillCurrent(tx, actor.id, actor.ses);
 
 export async function createAccount(rawName: string, password: string, actor: Admin): Promise<Result> {
   if (actor.role !== "owner") return ng(DENIED);

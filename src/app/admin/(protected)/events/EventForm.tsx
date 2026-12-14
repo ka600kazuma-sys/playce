@@ -4,12 +4,14 @@ import { toLocalInput } from "@/lib/format";
 const f = "mt-1 block w-full rounded border p-3 text-base";
 
 export function EventForm({ action, event, withRepeat, money }: { action: (fd: FormData) => Promise<void>; event?: EventInput; withRepeat?: boolean; money: boolean }) {
+  const sportLocked = !money && !!event && event.feeYen > 0; // 有料の開催の競技は、スタンプの付与先になるため
   return (
     <form action={action} className="space-y-3">
       <label className="block text-sm font-semibold">タイトル<input name="title" required maxLength={100} defaultValue={event?.title} className={f} /></label>
       <label className="block text-sm font-semibold">競技
-        <select name="sport" defaultValue={event?.sport ?? "badminton"} className={f}>{SPORTS.map((s) => <option key={s} value={s}>{SPORT_LABEL[s]}</option>)}</select>
+        <select name="sport" disabled={sportLocked} defaultValue={event?.sport ?? "badminton"} className={f}>{SPORTS.map((s) => <option key={s} value={s}>{SPORT_LABEL[s]}</option>)}</select>
       </label>
+      {sportLocked && <input type="hidden" name="sport" value={event.sport} />}
       <label className="block text-sm font-semibold">場所<input name="venue" required maxLength={100} defaultValue={event?.venue} className={f} /></label>
       <div className="grid grid-cols-2 gap-2">
         <label className="block text-sm font-semibold">開始（日本時間）<input type="datetime-local" name="startAt" required defaultValue={event && toLocalInput(event.startAt)} className={f} /></label>
