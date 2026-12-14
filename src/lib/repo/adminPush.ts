@@ -3,6 +3,7 @@ import { db } from "@/lib/firebase/admin";
 import { sendToTokens } from "@/lib/firebase/messaging";
 import { MESSAGE_PUSH, isLiveAdminSession, shouldNotifyMessage } from "@/lib/domain/adminPush";
 import { fingerprint } from "@/lib/domain/password";
+import { effectiveAdminPasswordHash } from "@/lib/repo/adminPassword";
 import { PUSH_BATCH, PUSH_MAX_DEVICES, isPushToken, shouldPrune } from "@/lib/domain/push";
 import { hashSecret } from "@/lib/domain/registration";
 
@@ -43,7 +44,8 @@ async function deleteIfUnchanged(id: string, read: AdminSub): Promise<void> {
 
 // ログインが有効な端末だけを返し、無効になった登録は片付ける。
 async function liveAdminSubscriptions(now: number) {
-  const hash = process.env.ADMIN_PASSWORD_HASH ?? "";
+  // 管理画面で変更した分(Firestore)を優先。取得できないときは送らず、登録も消さない(一時的な障害で宛先を失わない)。
+  const hash = await effectiveAdminPasswordHash().catch(() => "");
   if (!hash) return [];
   const pwv = fingerprint(hash);
   const live: (AdminSub & { id: string })[] = [];

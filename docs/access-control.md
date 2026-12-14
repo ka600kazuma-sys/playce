@@ -59,3 +59,11 @@
 | events/{id}/matchPlan/published | 公開版のみ(番号の組み合わせ。氏名なし) | 読み書き |
 | events/{id}/matchPlan/draft・settings・numbering | 不可 | 読み書き |
 Firestore / Storage の rules は全拒否のまま。参加者画面の更新はポーリング(クライアントからの直接購読はしない)。
+
+## 2026-12-14 追加(主催者パスワードの変更)
+- 主催者は管理画面 `/admin/password` からパスワードを変更できる(ログイン中のセッションからのみ。現在のパスワードは聞かない。回数制限5回/1時間・IPごと、2回入力の一致確認、14文字以上・200文字以内・異なる文字6種類以上)。
+- 保存するのは scrypt ハッシュのみで、置き場所は Firestore `adminSettings/password`(サーバー経由のみ、rules は全拒否のまま)。
+- 優先順位: `adminSettings/password` のハッシュが正しい形式で在ればそれを使い、無ければ初期分(環境変数 `ADMIN_PASSWORD_HASH`、Secret Manager `playce-admin-password-hash` 由来)を使う。変更するまでは従来と全く同じ挙動。
+- Firestore の読み取りに失敗したときは初期分へ戻さず、ログイン・セッション検証とも不可にする(fail-closed)。セッション自体が Firestore 依存のため、戻してもログインは維持できず、旧パスワードが一時的に復活する危険だけが残るため。
+- 変更した本人のセッションは維持され(版を更新)、他の端末のセッションは削除される。本人の主催者向け通知の登録もそのまま使える。
+- 緊急復旧: `adminSettings/password` を削除すれば初期分に戻る。全端末でログアウトしパスワードも忘れた場合は、`scripts/hash-admin-password.mjs` で新しいハッシュを作って Secret Manager を更新し、再ロールアウトしたうえで `adminSettings/password` を削除する(削除しないと変更後のハッシュが優先され続ける)。
