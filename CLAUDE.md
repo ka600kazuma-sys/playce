@@ -222,3 +222,9 @@ PLAYCEが主催するバドミントン・バレーボールなどのスポー�
 - 保存は scrypt ハッシュのみ、Firestore `adminSettings/password`。優先順位は Firestore の変更分 > 環境変数 `ADMIN_PASSWORD_HASH`(初期分、Secret Manager 由来)。未変更なら従来と全く同じ。Firestore 読み取り失敗時は初期分へ戻さず fail-closed(旧パスワードの復活防止。セッション自体が Firestore 依存)。緊急復旧は当該ドキュメント削除で初期分へ戻る。詳細は `docs/access-control.md`。
 - 変更した本人のセッションは維持(再ログイン不要、主催者向け通知の登録も継続)、ほかの共有パスワードのセッションは削除。個人アカウント・許可メンバーのセッションは変わらない。ログイン・セッション検証・主催者向け通知の宛先判定はすべて `effectiveAdminPasswordHash()`(`src/lib/repo/adminPassword.ts`)経由。
 - テスト: `tests/admin-password.test.mjs`(偽Firestore)。**未確認**: 実Firestore・実機での変更操作。
+
+## 2026-12-16 追加: Instagram流入・初参加の計測(feature/instagram-attribution-90day・未公開)
+- 申込フォーム(/events/[id]/apply、/g/[id])に任意の「何で知りましたか」(`heardFrom`。未回答は項目なし=不明)。タグ受付・飛び入り・主催者追加には聞かないので不明。
+- 受付画面で1人ずつ「初参加/参加済み/欠席」(任意。`repVisit`・`companionVisits`)。欠席は集計だけに使い、受付・会計・スタンプに影響しない。
+- 集計は `src/lib/domain/attribution.ts`(受付画面の上部)。同じ人の判定はニックネームを含むため完全ではない。公開・参加者向けの応答に出さない。
+- `/next`: 競技別の次回開催(SNSプロフィール用)。テスト: `tests/attribution.test.mjs`。

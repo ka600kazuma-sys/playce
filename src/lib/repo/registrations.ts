@@ -2,6 +2,7 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { db } from "@/lib/firebase/admin";
 import { eventSchema, type EventInput } from "@/lib/domain/events";
+import { keepCompanionVisits, type CompanionVisit, type HeardFrom } from "@/lib/domain/attribution";
 import {
   MAX_PARTY, decideInitialStatus, hashSecret, isTokenShape, newToken, rebalance,
   type RegPatch, type RegRow, type RegStatus,
@@ -44,7 +45,7 @@ function applyPatches(tx: FirebaseFirestore.Transaction, eventId: string, patche
 // 申込。人数カウントと繰上げはトランザクションで行い、同時申込でも定員を超えない。
 export async function createRegistration(
   eventId: string,
-  input: { nickname: string; members: string[]; confirmDuplicate: boolean },
+  input: { nickname: string; members: string[]; confirmDuplicate: boolean; heardFrom?: HeardFrom | null },
   browserId: string,
   member?: { id: string },
 ): Promise<ApplyResult> {
@@ -75,6 +76,7 @@ export async function createRegistration(
       checkedIn: false, paidYen: 0, source: "web",
       offerExpiresAt: null, browserHash, createdAt: Date.now(), updatedAt: Date.now(), consentAt: Date.now(),
       ...(member ? { memberId: member.id } : {}),
+      ...(input.heardFrom ? { heardFrom: input.heardFrom } : {}), // 任意の回答。未回答は項目を作らない(不明)
     });
     return { ok: true, token, status };
   });
@@ -142,7 +144,8 @@ export async function changeRegistrationById(
         const active = rows.filter((r) => r.status === "confirmed" || r.status === "offered").reduce((n, r) => n + r.partySize, 0);
         if (active - cur.partySize + partySize > event.capacity) return "invalid_state";
       }
-      tx.update(ref, { nickname: edit.nickname, members: edit.members, partySize, updatedAt: Date.now() });
+      const { members: before = [], companionVisits, nickname, appliedName } = mine.data() as { members?: string[]; companionVisits?: CompanionVisit[]; nickname?: string; appliedName?: string };
+      tx.update(ref, { nickname: edit.nickname, members: edit.members, partySize, updatedAt: Date.now(), ...(cur.memberId && !appliedName ? { appliedName: nickname } : {}), ...(companionVisits ? { companionVisits: keepCompanionVisits(before, edit.members, companionVisits) } : {}) });
       return "ok";
     }
     const next: RegStatus = change === "accept" ? "confirmed" : "cancelled";

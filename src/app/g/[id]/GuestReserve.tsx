@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState } from "react";
+import { HeardFromField } from "@/components/HeardFromField";
 
 type Info = { id: string; title: string; when: string; venue: string; fee: string };
 type Done = { reservationNo: string; link: string; nickname: string; members: string[] };
@@ -25,6 +26,7 @@ export function GuestReserve({ info }: { info: Info }) {
   const [done, setDone] = useState<Done | null>(null);
   const [copied, setCopied] = useState(false);
   const [website, setWebsite] = useState("");
+  const [heardFrom, setHeardFrom] = useState("");
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -32,7 +34,7 @@ export function GuestReserve({ info }: { info: Info }) {
     const members = rows.map((r) => r.trim()).filter((r) => r !== ""); // 空の行は送らない
     lock.current = true; setSending(true); setErr(null);
     try {
-      const res = await fetch("/api/guest/reserve", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "guest" }, body: JSON.stringify({ eventId: info.id, nickname: nick, key: keyFor(info.id), members, website }) });
+      const res = await fetch("/api/guest/reserve", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "guest" }, body: JSON.stringify({ eventId: info.id, nickname: nick, key: keyFor(info.id), members, website, heardFrom }) });
       const j = await res.json().catch(() => null) as { ok?: boolean; code?: string; message?: string; reservationNo?: string; path?: string } | null;
       if (res.ok && j?.ok === true && typeof j.path === "string" && typeof j.reservationNo === "string") {
         setDone({ reservationNo: j.reservationNo, link: `${location.origin}${j.path}`, nickname: nick.trim(), members }); // 成功がはっきりしたときだけ完了画面へ
@@ -94,6 +96,7 @@ export function GuestReserve({ info }: { info: Info }) {
         ))}
         {rows.length < MAX_COMPANIONS && <button type="button" onClick={() => setRows([...rows, ""])} className="rounded border px-3 py-2 text-sm">＋ 同行者を追加</button>}
       </fieldset>
+      <HeardFromField value={heardFrom} onChange={setHeardFrom} />
       <button disabled={sending || nick.trim() === ""} className="w-full rounded bg-black p-3 font-semibold text-white disabled:bg-gray-400">{sending ? "送信中…" : "申し込む"}</button>
     </form>
   );

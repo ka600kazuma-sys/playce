@@ -5,13 +5,14 @@ import { getEventAny } from "@/lib/repo/adminEvents";
 import { listPayments, listRegs } from "@/lib/repo/reception";
 import { amountDue, balance, matches, totals } from "@/lib/domain/reception";
 import { entryLabel } from "@/lib/domain/checkin";
+import { HEARD_FROM_LABEL, summarizeAttribution, visitOf } from "@/lib/domain/attribution";
 import { getCheckinEnabled } from "@/lib/repo/checkin";
 import { publicOrigin } from "@/lib/domain/origin";
 import { headers } from "next/headers";
 import { dateText, timeText } from "@/lib/format";
 import { TabletCode } from "./TabletCode";
 import { QuickReception } from "./QuickReception";
-import { addMemberParticipantAction, checkInAction, decideWalkinAction, useCouponAction, feeAction, groupPayAction, listVisibilityAction, payAction, removeParticipantAction, voidAction, walkInAction, checkinToggleAction } from "./actions";
+import { addMemberParticipantAction, visitAction, checkInAction, decideWalkinAction, useCouponAction, feeAction, groupPayAction, listVisibilityAction, payAction, removeParticipantAction, voidAction, walkInAction, checkinToggleAction } from "./actions";
 import { listMembers } from "@/lib/repo/members";
 import { eventStampStatus } from "@/lib/repo/stampadmin";
 import { settleEventStamps } from "@/lib/repo/stamps";
@@ -39,6 +40,7 @@ export default async function Reception({ params, searchParams }: { params: Prom
   const origin = publicOrigin({ configured: process.env.PUBLIC_ORIGIN, forwardedHost: h.get("x-forwarded-host"), host: h.get("host"), allowHeaders: process.env.NODE_ENV !== "production" });
   const active = regs.filter((r) => r.status === "confirmed");
   const shown = active.filter((r) => matches(q, [r.nickname, ...r.members, r.reservationNo ?? "", (r.reservationNo ?? "").replace("-", "")]));
+  const ig = summarizeAttribution(regs); // この回の Instagram 経由の集計(検索の絞り込みに関係なく、全員分)
   const t = totals(regs.map((r) => ({ ...r, counts: r.status === "confirmed" })));
   const checked = active.filter((r) => r.checkedIn);
   const waiting = regs.filter((r) => r.status === "waitlisted" || r.status === "offered").length;
@@ -56,6 +58,13 @@ export default async function Reception({ params, searchParams }: { params: Prom
       <section className="grid grid-cols-2 gap-2 text-sm">
         <div className="rounded border p-2">受付 {checked.reduce((n, r) => n + r.partySize, 0)} / {active.reduce((n, r) => n + r.partySize, 0)} 人{waiting > 0 && <span>（待ち {waiting} 件）</span>}</div>
         {money && <div className="rounded border p-2">予定額 {yen(t.expected)}<br />入金実績 {yen(t.received)}<br />未収 {yen(t.outstanding)}</div>}
+      </section>
+
+      <section className="space-y-1 rounded border p-3 text-sm" data-testid="attribution">
+        <h2 className="font-semibold">この回のInstagram経由</h2>
+        <p>申込 <strong>{ig.applied}人</strong>{ig.applied > 0 && <span className="text-gray-600">（うち同行者 {ig.appliedCompanions}人・キャンセル待ち等 {ig.appliedWaiting}人）</span>}</p>
+        <p>来場した初参加 <strong>{ig.arrivedFirst}人</strong><span className="text-gray-600">（来場した参加済み {ig.arrivedReturning}人・来場したが未入力 {ig.arrivedUnmarked}人）</span></p>
+        <p className="text-xs text-gray-600">流入元は申込時の自己申告で、同行者は代表者の回答に含めます(本人が自分でも申し込んでいれば、本人の回答を優先)。不明の人は {ig.unknownSource}人（全{ig.people}人中）。下の各参加者の「初参加」「参加済み」で印を付けてください（付けなくても受付できます）。一緒に受付した中に来ていない人がいれば「欠席」を付けます。選んだ印をもう一度押すと、未入力に戻ります。</p>
       </section>
 
       <section className="space-y-2 rounded border p-3 text-sm">
@@ -128,6 +137,23 @@ export default async function Reception({ params, searchParams }: { params: Prom
                   </form>
                 )}
               </div>}
+              <div className="space-y-1 text-sm">
+                <div className="text-xs text-gray-600">知ったきっかけ: {r.heardFrom ? HEARD_FROM_LABEL[r.heardFrom] : "不明"}</div>
+                {[r.nickname, ...r.members].map((name, i) => {
+                  const v = visitOf(r, i);
+                  return (
+                    <form key={i} action={visitAction.bind(null, id, r.id, i, r.members)} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="q" value={q} />
+                      <span className="min-w-24 flex-1">{name}{i > 0 && <span className="text-xs text-gray-500">（同行）</span>}</span>
+                      {([["first", "初参加"], ["returning", "参加済み"], ["absent", "欠席"]] as const).map(([value, label]) => (
+                        // 選択中の印をもう一度押すと、未入力に戻る
+                        <button key={value} name="visit" value={v === value ? "" : value} aria-pressed={v === value} aria-label={v === value ? `${name}の「${label}」を解除` : `${name}を${label}にする`}
+                          className={`rounded border px-3 py-1.5 ${v === value ? "bg-navy font-semibold text-white" : ""}`}>{label}</button>
+                      ))}
+                    </form>
+                  );
+                })}
+              </div>
               <div className="flex flex-wrap gap-2">
                 <form action={checkInAction.bind(null, id, r.id, !r.checkedIn)}>
                   <input type="hidden" name="q" value={q} />
