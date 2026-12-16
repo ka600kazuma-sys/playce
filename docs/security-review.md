@@ -186,3 +186,11 @@
 - 対応: この作業では更新していない。**更新するまで公開を止める**。作業用コピーで next・eslint-config-next を 16.5.2 にして、npm test 317件・build・tsc が成功することは確認した。
 - 依存検査: `npm audit --omit=dev` は moderate 1件(fast-xml-parser、既存)。今回の変更で依存は増減していない。
 - データ: 申込の任意項目 `heardFrom`、受付の印 `repVisit` / `companionVisits`(名前を含む)を `events/{id}/registrations` に追加。申込と同じ保存先・同じ削除。書き込みはサーバー経由のみ(rules は全拒否のまま)。閲覧は管理画面(主催者と受付担当)だけで、公開・参加者向けの応答に含めない(テストで確認)。
+
+## 2026-12-16 Next.js 16.5.2 への更新(上記 High の対応)
+
+- 確認日: 2026-12-16 / 参照元: https://api.github.com/repos/vercel/next.js/security-advisories (2026-12-15 公開の High 5件・Medium 3件はいずれも 16.5.2 で修正) / npm の公開情報
+- 対応: next・eslint-config-next を 16.4.5 → 16.5.2 に更新(依存の sharp 0.35.6 なども追従)。
+- 検査: npm test 317件成功・tsc 成功・build 成功。`npm audit` は更新の前後で同じ(本番依存 moderate 1件=fast-xml-parser、開発用込み 15件。High/Critical なし)。
+- 補足: 16.5.2 は next build 時に AGENTS.md へ指示ブロックを自動追記する。パッケージ由来の指示のため取り込んでいない。
+- 未確認: このアプリが各勧告の条件に当たるか、本番環境での挙動。
