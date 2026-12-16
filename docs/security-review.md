@@ -176,3 +176,13 @@
 - 対応: 公開後に勧告を確認し、該当すれば更新・テストしてから本番へ反映する(High が未対応なら公開を止める)。今回は依存の更新はしていない。
 - 依存検査: `npm audit --omit=dev` は High 以上なし。`osv-scanner` は Medium 3件・Low 1件(fast-xml-parser 5.12.0、minimatch 11.0.7(開発用))。今回の変更で依存は増減していない。High/Critical は0件。
 - 認証・権限の変更: 公開ページ `/checkin`(受付時間内だけ書き込み)を追加。残るリスクは CLAUDE.md の「タグかざし受付」を参照。
+
+## 2026-12-16 Instagram流入・初参加の計測(feature/instagram-attribution-90day・未公開)
+
+- 確認日: 2026-12-16
+- 参照元: https://github.com/vercel/next.js/security/advisories (GitHub API で取得) / https://registry.npmjs.org/next
+- 対象: Next.js 16.4.5(本番と同じ版)
+- **未修正(High)**: 2026-12-15 公開の勧告で、16.0.0〜16.5.1 が対象。修正版は **16.5.2**。High: GHSA-7v27-pfr2-q832 / GHSA-8887-pcm3-cj28(画像最適化のDoS)、GHSA-88fg-wmqf-r2vf(HEAD処理のDoS)、GHSA-rq6j-fh97-5944(distDir)、GHSA-4f2j-f7g9-g3gf(Server Actionのリダイレクトでの認証情報漏えい)。ほか Medium 3件。このアプリへの該当条件は未評価(src に next/image はなく、next.config に images / distDir の指定はない)。
+- 対応: この作業では更新していない。**更新するまで公開を止める**。作業用コピーで next・eslint-config-next を 16.5.2 にして、npm test 317件・build・tsc が成功することは確認した。
+- 依存検査: `npm audit --omit=dev` は moderate 1件(fast-xml-parser、既存)。今回の変更で依存は増減していない。
+- データ: 申込の任意項目 `heardFrom`、受付の印 `repVisit` / `companionVisits`(名前を含む)を `events/{id}/registrations` に追加。申込と同じ保存先・同じ削除。書き込みはサーバー経由のみ(rules は全拒否のまま)。閲覧は管理画面(主催者と受付担当)だけで、公開・参加者向けの応答に含めない(テストで確認)。

@@ -9,7 +9,8 @@ import { issueTabletCode } from "@/lib/repo/furitasync";
 import { setCheckinEnabled } from "@/lib/repo/checkin";
 import { decideWalkin } from "@/lib/repo/receptionqr";
 import { redeemCoupon, type UseResult } from "@/lib/repo/stampadmin";
-import { addWalkIn, recordPayment, setCheckedIn, setFeeOverride, setPublicHidden, voidPayment, type OpResult } from "@/lib/repo/reception";
+import { addWalkIn, recordPayment, setCheckedIn, setFeeOverride, setPublicHidden, setVisit, voidPayment, type OpResult } from "@/lib/repo/reception";
+import { parseVisit } from "@/lib/domain/attribution";
 
 const MSG: Record<OpResult, string> = { ok: "", not_found: "対象が見つかりません。", invalid: "入力が正しくないか、支払い額が残額を超えています。", closed: "会計が確定済みのため変更できません。会計画面で確定を解除してください。" };
 const go = (id: string, q: string, res: OpResult | "error"): never =>
@@ -58,6 +59,11 @@ export async function walkInAction(id: string, fd: FormData) {
 }
 export async function listVisibilityAction(id: string, regId: string, hidden: boolean, fd: FormData) {
   return run(id, fd, ["entry", async () => `${await who(id, regId)}を公開の参加者一覧${hidden ? "から隠す" : "に表示"}`], (by) => setPublicHidden(id, regId, hidden, by));
+}
+
+// 初参加・参加済みの印(受付の担当者も付けられる)。
+export async function visitAction(id: string, regId: string, index: number, members: string[], fd: FormData) {
+  return run(id, fd, ["entry", async () => `${await who(id, regId)}の初参加・参加済みの印を変更`], (by) => setVisit(id, regId, index, members, parseVisit(fd.get("visit")), by));
 }
 
 // ---- 参加者の追加・削除(メンバーの追加は、定員に関係なく「参加確定」。削除は取消で、開始前なら空いた枠にキャンセル待ちが繰り上がる) ----

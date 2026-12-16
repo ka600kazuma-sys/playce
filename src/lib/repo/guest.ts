@@ -7,6 +7,7 @@ import {
   GUEST_SOURCE, UNLINKED, deriveGuestToken, guestAvailability, guestIdemHash, guestRegId, isGuestTokenShape, planGuestReservation,
   type Availability, type GuestRow,
 } from "@/lib/domain/guest";
+import type { HeardFrom } from "@/lib/domain/attribution";
 
 const regs = (eventId: string) => db().collection("events").doc(eventId).collection("registrations");
 const validId = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -21,7 +22,7 @@ export type ReserveResult =
 // 予約。定員・締切の最終確認と作成を、同じトランザクションで行う(画面の空き表示は信用しない)。
 // 同時申込: Firestore は、読んだ申込一覧が他の書き込みで変わるとトランザクションを自動で再試行するため、最後の1枠は1件にだけ入る。
 // 冪等性: 予約IDを(秘密鍵, イベント, 冪等キー)から決まるトークンのハッシュにし、tx.create の一意制約で「同じ要求=1件」にする。再送は同じリンクを返す。
-export async function reserveGuest(eventId: string, nickname: string, key: string, secret: string, members: string[] = []): Promise<ReserveResult> {
+export async function reserveGuest(eventId: string, nickname: string, key: string, secret: string, members: string[] = [], heardFrom: HeardFrom | null = null): Promise<ReserveResult> {
   if (!validId(eventId) || !secret) return { ok: false, code: "not_found" };
   const token = deriveGuestToken(secret, eventId, key);
   const regId = guestRegId(token);
@@ -47,6 +48,7 @@ export async function reserveGuest(eventId: string, nickname: string, key: strin
       source: GUEST_SOURCE, reservationNo: plan.reservationNo, tokenHash: regId, idemHash, link: UNLINKED,
       // publicHidden は付けない: ゲストもニックネームで参加者一覧に表示する(ユーザー決定)。主催者が受付画面で隠すことは従来どおりできる。
       createdAt: nowMs, updatedAt: nowMs, consentAt: nowMs,
+      ...(heardFrom ? { heardFrom } : {}), // 任意の回答。未回答は項目を作らない(不明)
     });
     return { ok: true, token, reservationNo: plan.reservationNo, replay: false };
   });

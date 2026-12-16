@@ -8,6 +8,7 @@ import { getMember } from "@/lib/auth/member";
 import { allow, requestIp } from "@/lib/repo/ratelimit";
 import { formTokenState } from "@/lib/domain/abuse";
 import { formSecret } from "@/lib/repo/formtoken";
+import { parseHeardFrom } from "@/lib/domain/attribution";
 
 const BUSY = "短時間に操作が集中しています。しばらくしてからもう一度お試しください。";
 
@@ -49,7 +50,7 @@ export async function applyAction(eventId: string, fd: FormData) {
   const bid = await browserId();
   let res;
   try {
-    res = await createRegistration(eventId, parsed.data, bid, { id: member!.id });
+    res = await createRegistration(eventId, { ...parsed.data, heardFrom: parseHeardFrom(fd.get("heardFrom")) }, bid, { id: member!.id });
   } catch {
     redirect(`/events/${eventId}/apply?err=${encodeURIComponent("申込を完了できませんでした。時間をおいて再度お試しください。")}`);
   }

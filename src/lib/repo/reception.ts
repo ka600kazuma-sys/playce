@@ -5,6 +5,7 @@ import { amountDue } from "@/lib/domain/reception";
 import { classifyCheckIn } from "@/lib/domain/offline";
 import { currentNicknames } from "@/lib/repo/members";
 import { settleVisitStamp } from "@/lib/repo/stamps";
+import { parseHeardFrom, parseVisit, withCompanionVisit, type CompanionVisit, type HeardFrom, type Visit } from "@/lib/domain/attribution";
 
 // 受付・支払いのあと、スタンプの確定を試みる(順序不問・冪等。失敗しても受付・支払い自体は成功のまま)。
 const settle = async (eventId: string, regIds: string[], by: string) => { for (const id of regIds) { try { await settleVisitStamp(eventId, id, Date.now(), by); } catch { /* 次の操作で再試行される */ } } };
@@ -15,6 +16,9 @@ export type RegView = {
   feeYen: number; paidYen: number; checkedIn: boolean; source: string; createdAt: number; reconfirm: boolean; publicHidden: boolean; memberId: string | null;
   reservationNo: string | null; guestLinked: boolean; // ゲストWeb予約の予約番号・アプリ連携済みか
   tapped: boolean; // タグかざし(/checkin)で受け付けた
+  heardFrom: HeardFrom | null; // 申込時の任意回答(null=不明)
+  appliedName: string; // 申込に保存された名前(nickname は、会員なら「いま」の名前に置き換わる。集計の照合はこちら)
+  repVisit: Visit | null; companionVisits: CompanionVisit[]; // 受付で付ける初参加・参加済みの印
 };
 export type PaymentView = { id: string; at: number; by: string; amountYen: number; allocations: { regId: string; amountYen: number }[]; voided: boolean; voidReason?: string };
 
@@ -27,6 +31,7 @@ const view = (id: string, d: Raw): RegView => ({
   memberId: (d as { memberId?: string }).memberId ?? null,
   reservationNo: (d as { reservationNo?: string }).reservationNo ?? null, guestLinked: (d as { link?: { state?: string } }).link?.state === "linked",
   tapped: d.checkedIn === true && (d as { checkInVia?: string }).checkInVia === "tag",
+  appliedName: (d as { appliedName?: string }).appliedName ?? d.nickname, heardFrom: parseHeardFrom(d.heardFrom), repVisit: parseVisit(d.repVisit), companionVisits: d.companionVisits ?? [],
 });
 
 export async function listRegs(eventId: string): Promise<RegView[]> {
@@ -182,6 +187,23 @@ export async function setPublicHidden(eventId: string, regId: string, hidden: bo
     if (!s.exists) return "not_found";
     tx.update(ref, { publicHidden: hidden, updatedAt: Date.now() });
     audit(tx, eventId, by, hidden ? "list_hide" : "list_show", { regId });
+    return "ok";
+  });
+}
+
+// 初参加・参加済みの印(任意。null は未入力に戻す)。index 0=代表者、1以降=同行者。受付・支払い・スタンプには影響しない。
+// members は画面に出ていた同行者の一覧。申込が変更されていたら、別の人に付けないように拒否する(同行者の印のときだけ)。
+export async function setVisit(eventId: string, regId: string, index: number, members: string[], visit: Visit | null, by: string): Promise<OpResult> {
+  if (!validId(eventId) || !validId(regId)) return "not_found";
+  if (!Number.isInteger(index) || index < 0) return "invalid";
+  const ref = ev(eventId).collection("registrations").doc(regId);
+  return db().runTransaction(async (tx): Promise<OpResult> => {
+    const s = await tx.get(ref);
+    if (!s.exists) return "not_found";
+    const r = view(s.id, s.data() as Raw);
+    if (index > r.members.length || (index > 0 && JSON.stringify(r.members) !== JSON.stringify(members))) return "invalid";
+    tx.update(ref, { ...(index === 0 ? { repVisit: visit } : { companionVisits: withCompanionVisit(r, index, visit) }), updatedAt: Date.now() });
+    audit(tx, eventId, by, "visit_mark", { regId, index, visit });
     return "ok";
   });
 }
