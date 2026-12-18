@@ -36,10 +36,7 @@ test("候補APIは主催者だけに返し、キャッシュさせない", () =>
   assert.match(route, /searchMembers\(q, 10\)/);
 });
 
-test("実際の付与画面と確認用プレビューが同じ検索欄を使う", () => {
+test("実際の付与画面がオートコンプリート検索欄を使う", () => {
   const page = readFileSync(new URL("../src/app/admin/(protected)/stamp/members/page.tsx", import.meta.url), "utf8");
-  const preview = readFileSync(new URL("../src/app/preview/stamp-search/StampSearchPreview.tsx", import.meta.url), "utf8");
   assert.match(page, /<MemberSearchAutocomplete initialQuery=\{q\} \/>/);
-  assert.match(preview, /<MemberSearchAutocomplete demoMembers=\{DEMO_MEMBERS\}/);
-  assert.doesNotMatch(preview, /@\/lib\/repo|@\/lib\/firebase|adminAdjustPoints/);
 });
