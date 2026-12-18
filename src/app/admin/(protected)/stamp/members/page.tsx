@@ -4,6 +4,7 @@ import { REASONS, listMembersWithStamps, memberStamp, searchMembers } from "@/li
 import { STAMP_SPORTS, STAMP_SPORT_LABEL } from "@/lib/domain/stamps";
 import { dateText, timeText } from "@/lib/format";
 import { adjustAction, cancelCouponAction, issueCouponAction } from "./actions";
+import MemberSearchAutocomplete from "./MemberSearchAutocomplete";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "会員のスタンプ操作 | PLAYCE 管理者画面", robots: { index: false, follow: false } };
@@ -27,7 +28,7 @@ export default async function AdminStampMembers({ searchParams }: { searchParams
       <p className="text-sm text-gray-600">参加登録や受付がなくても、任意の会員にポイントを付与・取り消しできます。すべて理由つきで記録され、通常の参加ポイントとは区別されます。</p>
       {sp.ok && <p className="rounded border p-3 text-sm">{sp.ok}</p>}
       {sp.err && <p role="alert" className="rounded border border-red-400 p-3 text-sm">{sp.err}</p>}
-      <form className="flex gap-2"><input name="q" defaultValue={q} placeholder="ニックネームで検索" className="w-full rounded border p-3" autoComplete="off" /><button className="rounded border px-4">検索</button></form>
+      <MemberSearchAutocomplete initialQuery={q} />
       {!info && !q && (
         <section aria-label="メンバー一覧" className="space-y-2">
           <h2 className="text-base font-semibold">登録しているメンバー{all ? `(${all.length}人)` : ""}</h2>

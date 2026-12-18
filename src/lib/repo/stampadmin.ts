@@ -4,6 +4,7 @@ import { eventSchema } from "@/lib/domain/events";
 import { isStampSport, type StampSport } from "@/lib/domain/stamps";
 import { LAP_SIZE, cardEnabledOf, cardStateOf, newCardFields, parseLapRewards, planAward, revokePoints, stateOf, totalOf, type LapRewards, type Reward, DEFAULT_LAP_REWARDS } from "@/lib/domain/stampcard2";
 import { cardRef, configRef, couponRef, eventRef, policyFromSnap, prepCoupons, rewardsFromSnap, settleVisitStamp, validId, writeCoupons, type CouponPolicy } from "@/lib/repo/stamps";
+import { rankMemberHits, type MemberSearchHit } from "@/lib/domain/member-search";
 
 // 主催者専用(呼び出し側で requireAdmin() を済ませること)。ポイント・クーポンの手動操作。すべて監査用の記録(stampLedger / クーポンの履歴)を残す。
 // stampLedger/{操作ID} … { memberId, sport, kind: "bonus"|"revoke"|"coupon_issue"|"coupon_cancel"|"coupon_use", delta, reason, note, by, at, ... }
@@ -15,13 +16,11 @@ const ledgerRef = (id: string) => db().collection("stampLedger").doc(id);
 const reasonOk = (r: unknown): r is string => typeof r === "string" && (REASONS as readonly string[]).includes(r);
 const noteOk = (n: unknown) => typeof n === "string" && n.length <= 200;
 
-export type MemberHit = { id: string; nickname: string };
-export async function searchMembers(q: string): Promise<MemberHit[]> {
-  const t = q.normalize("NFKC").trim().toLowerCase();
-  if (t.length < 1 || t.length > 30) return [];
-  const snap = await db().collection("members").select("nickname", "nicknameKey").limit(2000).get();
-  return snap.docs.map((d) => ({ id: d.id, nickname: String(d.data().nickname), key: String(d.data().nicknameKey ?? "") }))
-    .filter((m) => m.nickname.normalize("NFKC").toLowerCase().includes(t) || m.id === q.trim()).slice(0, 30).map(({ id, nickname }) => ({ id, nickname }));
+export type MemberHit = MemberSearchHit;
+export async function searchMembers(q: string, limit = 30): Promise<MemberHit[]> {
+  if (!q.trim() || q.trim().length > 30) return [];
+  const snap = await db().collection("members").select("nickname").limit(2000).get();
+  return rankMemberHits(snap.docs.map((d) => ({ id: d.id, nickname: String(d.data().nickname) })), q, limit);
 }
 
 export type CouponRow = { id: string; sport: string; kind: "discount" | "free"; yen: number; lap: number; threshold: number; issuedAt: number; reason: string; status: "active" | "used" | "cancelled"; usedAt: number | null; usedEventId: number | string | null; expiresAt: number | null; eventId: string | null };
