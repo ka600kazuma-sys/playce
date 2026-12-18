@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { HeardFromField } from "@/components/HeardFromField";
+import { ApplyButton, SuccessCheck } from "@/components/ApplyButton";
 
 type Info = { id: string; title: string; when: string; venue: string; fee: string };
 type Done = { reservationNo: string; link: string; nickname: string; members: string[] };
@@ -57,7 +58,8 @@ export function GuestReserve({ info }: { info: Info }) {
 
   if (done) return (
     <section className="space-y-3" aria-live="polite" data-testid="guest-done">
-      <h2 className="text-2xl font-bold">予約できました！</h2>
+      <div className="text-center"><SuccessCheck /></div>
+      <h2 className="text-center text-2xl font-bold">予約できました！</h2>
       <dl className="space-y-1 rounded border p-3 text-sm">
         <div><dt className="inline font-semibold">イベント: </dt><dd className="inline">{info.title}</dd></div>
         <div><dt className="inline font-semibold">日時: </dt><dd className="inline">{info.when}</dd></div>
@@ -81,7 +83,7 @@ export function GuestReserve({ info }: { info: Info }) {
   return (
     <form onSubmit={submit} className="space-y-3">
       <div aria-hidden="true" style={{ position: "absolute", left: "-10000px" }}><label>ウェブサイト<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label></div>
-      {err && <p role="alert" className="rounded border border-red-400 p-3 text-sm" data-testid="guest-err">{err}</p>}
+      {err && <p key={err} role="alert" className="apply-shake rounded border border-red-400 p-3 text-sm" data-testid="guest-err">{err}</p>}
       <label className="block text-sm font-semibold" htmlFor="guest-nick">ニックネーム</label>
       <input id="guest-nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={30} required autoComplete="off" className="w-full rounded border p-3" placeholder="例: たろう" />
       <p className="text-xs text-gray-600">メールアドレス・電話番号・パスワード・アプリは不要です。代表者と同行者のニックネームは、イベントの参加者一覧に「Web」の表示つきで載ります(同行者は「代表者さんの同行者」として、ログイン中のメンバーに表示されます)。本名は使わないでください。</p>
@@ -97,7 +99,7 @@ export function GuestReserve({ info }: { info: Info }) {
         {rows.length < MAX_COMPANIONS && <button type="button" onClick={() => setRows([...rows, ""])} className="rounded border px-3 py-2 text-sm">＋ 同行者を追加</button>}
       </fieldset>
       <HeardFromField value={heardFrom} onChange={setHeardFrom} />
-      <button disabled={sending || nick.trim() === ""} className="w-full rounded bg-black p-3 font-semibold text-white disabled:bg-gray-400">{sending ? "送信中…" : "申し込む"}</button>
+      <ApplyButton sending={sending} disabled={nick.trim() === ""} />
     </form>
   );
 }

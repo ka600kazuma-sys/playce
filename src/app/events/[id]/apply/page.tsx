@@ -4,6 +4,7 @@ import { getPublicEvent } from "@/lib/repo/events";
 import { applyAction } from "../actions";
 import { MemberFields } from "../MemberFields";
 import { HeardFromField } from "@/components/HeardFromField";
+import { ApplySubmitButton } from "@/components/ApplyButton";
 import { newFormToken } from "@/lib/repo/formtoken";
 import { requireMember } from "@/lib/auth/member";
 import { getMemberRegistration } from "@/lib/repo/registrations";
@@ -39,7 +40,7 @@ export default async function ApplyPage({ params, searchParams }: {
           {applied
             ? <><button type="button" disabled aria-disabled="true" className="w-full cursor-not-allowed rounded bg-gray-400 p-3 font-semibold text-gray-100">{mine!.status === "confirmed" ? "申込済みです" : "キャンセル待ちで申込済みです"}</button>
                 <p className="text-sm"><Link href={`/events/${id}/mine`} className="underline">申込内容を見る・変更する</Link></p></>
-            : <button className="w-full rounded bg-black p-3 font-semibold text-white">申し込む</button>}
+            : <ApplySubmitButton />}
         </form>
       )}
     </main>
