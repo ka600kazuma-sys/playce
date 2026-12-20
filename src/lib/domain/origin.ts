@@ -5,6 +5,8 @@ const LABEL = "[a-z0-9]([a-z0-9-]*[a-z0-9])?"; // ドメインの1区切り(ハ�
 const HOST_RE = new RegExp(`^${LABEL}(\\.${LABEL})*(:\\d{1,5})?$`);
 const isInternal = (h: string) => /\.run\.app(:\d+)?$/.test(h);
 const isLocal = (h: string) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h);
+// プライベートIP(Tailscaleの100.64.0.0/10を含む)。開発プレビューをhttpで開くとき用。本番(allowHeaders=false)では使わない。
+const isPrivateIp = (h: string) => /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3})(:\d+)?$/.test(h);
 
 // ホストとして使えるか: 書式・内部アドレスでない・URLとして解釈できる(範囲外のポート番号などを除く)。
 const usable = (h: string, proto: "http" | "https") => {
@@ -27,7 +29,7 @@ export function publicOrigin(i: { configured?: string | null; forwardedHost?: st
   if (i.allowHeaders === false) return null;
   for (const raw of [i.forwardedHost, i.host]) {
     const h = (raw ?? "").split(",")[0].trim().toLowerCase();
-    const proto = isLocal(h) ? "http" : "https"; // 本番は常に https(転送ヘッダーの値には頼らない)
+    const proto = isLocal(h) || isPrivateIp(h) ? "http" : "https"; // ここに来るのは開発時だけ(allowHeaders)。本番は設定の https だけを使う
     if (usable(h, proto)) return `${proto}://${h}`;
   }
   return null;

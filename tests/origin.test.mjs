@@ -49,3 +49,9 @@ test("範囲外のポート番号は使わない(65536以上)。範囲内は使�
   assert.equal(publicOrigin({ host: "localhost:3000" }), "http://localhost:3000");
   assert.equal(publicOrigin({ forwardedHost: "example.com:8443" }), "https://example.com:8443");
 });
+
+test("開発プレビュー: プライベートIP(Tailscale等)は http。本番(allowHeaders=false)では使わない", () => {
+  assert.equal(publicOrigin({ host: "100.106.24.106:3340", allowHeaders: true }), "http://100.106.24.106:3340");
+  assert.equal(publicOrigin({ host: "192.168.1.10:3000", allowHeaders: true }), "http://192.168.1.10:3000");
+  assert.equal(publicOrigin({ host: "100.106.24.106:3340", allowHeaders: false }), null);
+});
