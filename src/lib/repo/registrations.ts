@@ -1,6 +1,7 @@
 import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { db } from "@/lib/firebase/admin";
+import { notifyAdminsOfSignup, notifySignupWithin } from "@/lib/repo/adminPush";
 import { eventSchema, type EventInput } from "@/lib/domain/events";
 import { keepCompanionVisits, type CompanionVisit, type HeardFrom } from "@/lib/domain/attribution";
 import {
@@ -53,7 +54,9 @@ export async function createRegistration(
   const { token, hash } = newToken();
   const browserHash = hashSecret(browserId);
   const now = new Date();
-  return db().runTransaction(async (tx): Promise<ApplyResult> => {
+  let created: { event: EventInput; partySize: number; waitlisted: boolean } | null = null;
+  const res = await db().runTransaction(async (tx): Promise<ApplyResult> => {
+    created = null; // トランザクションの再試行に備える
     const event = await loadEvent(tx, eventId);
     if (!event || event.status === "draft" || event.status === "hidden") return { ok: false, code: "not_found" };
     if (event.status !== "published" || new Date(event.startAt) <= now) return { ok: false, code: "closed" };
@@ -78,8 +81,12 @@ export async function createRegistration(
       ...(member ? { memberId: member.id } : {}),
       ...(input.heardFrom ? { heardFrom: input.heardFrom } : {}), // 任意の回答。未回答は項目を作らない(不明)
     });
+    created = { event, partySize, waitlisted: status === "waitlisted" };
     return { ok: true, token, status };
   });
+  const c = created as { event: EventInput; partySize: number; waitlisted: boolean } | null;
+  if (res.ok && c) await notifySignupWithin(notifyAdminsOfSignup({ id: eventId, startAt: c.event.startAt, sport: c.event.sport }, input.nickname, c.partySize, c.waitlisted)); // 保存は確定済み。通知の失敗は申込に影響しない
+  return res;
 }
 
 export async function getMyRegistration(eventId: string, token: string): Promise<MyRegistration | null> {

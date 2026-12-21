@@ -1,6 +1,7 @@
 import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { db } from "@/lib/firebase/admin";
+import { notifyAdminsOfSignup, notifySignupWithin } from "@/lib/repo/adminPush";
 import { eventSchema, type EventInput } from "@/lib/domain/events";
 import { rebalance, type RegRow, type RegStatus } from "@/lib/domain/registration";
 import {
@@ -28,7 +29,9 @@ export async function reserveGuest(eventId: string, nickname: string, key: strin
   const regId = guestRegId(token);
   const idemHash = guestIdemHash(eventId, key);
   const now = new Date();
-  return db().runTransaction(async (tx): Promise<ReserveResult> => {
+  let created: EventInput | null = null;
+  const res = await db().runTransaction(async (tx): Promise<ReserveResult> => {
+    created = null; // トランザクションの再試行に備える
     const evSnap = await tx.get(db().collection("events").doc(eventId));
     const parsed = evSnap.exists ? eventSchema.safeParse(evSnap.data()) : null;
     const event: EventInput | null = parsed?.success ? parsed.data : null;
@@ -50,8 +53,12 @@ export async function reserveGuest(eventId: string, nickname: string, key: strin
       createdAt: nowMs, updatedAt: nowMs, consentAt: nowMs,
       ...(heardFrom ? { heardFrom } : {}), // 任意の回答。未回答は項目を作らない(不明)
     });
+    created = event;
     return { ok: true, token, reservationNo: plan.reservationNo, replay: false };
   });
+  const ev = created as EventInput | null;
+  if (res.ok && !res.replay && ev) await notifySignupWithin(notifyAdminsOfSignup({ id: eventId, startAt: ev.startAt, sport: ev.sport }, nickname, 1 + members.length, false)); // 再送(同じ申込)では通知しない。通知の失敗は申込に影響しない
+  return res;
 }
 
 export type GuestReservation = {

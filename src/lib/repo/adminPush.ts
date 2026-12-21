@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/firebase/admin";
 import { sendToTokens } from "@/lib/firebase/messaging";
-import { MESSAGE_PUSH, shouldNotifyMessage } from "@/lib/domain/adminPush";
+import { MESSAGE_PUSH, shouldNotifyMessage, signupPush } from "@/lib/domain/adminPush";
 import { PUSH_BATCH, PUSH_MAX_DEVICES, isPushToken, shouldPrune } from "@/lib/domain/push";
 import { hashSecret } from "@/lib/domain/registration";
 import { sessionOwner, unverifiable, type SessionData } from "@/lib/repo/adminSessions";
@@ -89,3 +89,19 @@ export async function notifyAdminsOfMessage(threadId: string, now = Date.now()):
     console.error("admin message push failed", (e as { code?: string }).code ?? "unknown"); // 内容・トークンは記録しない
   }
 }
+
+// 参加申込を主催者の端末へ知らせる(最良努力・間引きなし)。申込の保存が確定した後に呼ぶ。失敗しても例外を投げない。
+// 宛先は新着メッセージと同じ(有効な主催者ログインの端末すべて。副主催者のログインも含む)。
+export async function notifyAdminsOfSignup(ev: { id: string; startAt: string; sport: string }, nickname: string, partySize: number, waitlisted: boolean, now = Date.now()): Promise<void> {
+  try {
+    const targets = await liveAdminSubscriptions(now);
+    if (targets.length === 0) return;
+    const outcomes = await sendToTokens(targets.map((s) => s.token), { ...signupPush(ev, nickname, partySize, waitlisted) });
+    for (const [i, s] of targets.entries()) if (shouldPrune(outcomes[i]?.code)) await deleteIfUnchanged(s.id, s);
+  } catch (e) {
+    console.error("admin signup push failed", (e as { code?: string }).code ?? "unknown"); // 内容・トークンは記録しない
+  }
+}
+
+// 申込の応答を待たせすぎない(最大6秒)。
+export const notifySignupWithin = (p: Promise<void>) => Promise.race([p.catch(() => {}), new Promise<void>((r) => setTimeout(r, 6000).unref?.())]);
