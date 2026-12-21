@@ -1,9 +1,9 @@
 // 流入元(申込時の任意回答)と、初参加・参加済み(受付での任意の印)の集計。画面・保存に依存しない純粋関数。
 // どちらも主催者向けの情報で、公開画面・参加者向けの応答には含めない。
 
-export const HEARD_FROM = ["instagram", "friend", "search", "other"] as const;
+export const HEARD_FROM = ["instagram", "jimoty", "flyer", "friend", "search", "other"] as const;
 export type HeardFrom = (typeof HEARD_FROM)[number];
-export const HEARD_FROM_LABEL: Record<HeardFrom, string> = { instagram: "Instagram", friend: "友人", search: "検索", other: "その他" };
+export const HEARD_FROM_LABEL: Record<HeardFrom, string> = { instagram: "Instagram", jimoty: "ジモティー", flyer: "チラシ", friend: "友人", search: "検索", other: "その他" };
 export const HEARD_FROM_QUESTION = "PLAYCEを何で知りましたか？（任意）";
 // 任意の回答のため、知らない値・未回答は「不明(null)」にして、申込は通す。
 export const parseHeardFrom = (v: unknown): HeardFrom | null => HEARD_FROM.find((x) => x === v) ?? null;

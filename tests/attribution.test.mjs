@@ -91,6 +91,19 @@ test("回答は任意: 知らない値・未回答は不明", () => {
   for (const v of [undefined, null, "", "Instagram", "tiktok", 1, {}]) assert.equal(D.parseHeardFrom(v), null);
 });
 
+test("選択肢は決まった順で、保存値は既存を変えず jimoty / flyer を追加", () => {
+  assert.deepEqual([...D.HEARD_FROM], ["instagram", "jimoty", "flyer", "friend", "search", "other"]);
+  assert.deepEqual(D.HEARD_FROM.map((v) => D.HEARD_FROM_LABEL[v]), ["Instagram", "ジモティー", "チラシ", "友人", "検索", "その他"]);
+  assert.equal(D.parseHeardFrom("jimoty"), "jimoty");
+  assert.equal(D.parseHeardFrom("flyer"), "flyer");
+});
+
+test("ジモティー・チラシ経由はInstagram集計に混ざらず、不明にもならない", () => {
+  const r = (name, heardFrom) => ({ nickname: name, members: [], status: "confirmed", createdAt: 1, heardFrom });
+  const x = D.summarizeAttribution([r("A", "jimoty"), r("B", "flyer"), r("C", "instagram"), r("D", null)]);
+  assert.deepEqual([x.people, x.applied, x.unknownSource], [4, 1, 1]);
+});
+
 test("未回答の申込・受付は通常どおり完了し、不明になる(項目も作らない)", async () => {
   seed();
   assert.equal((await apply("はな")).ok, true);
