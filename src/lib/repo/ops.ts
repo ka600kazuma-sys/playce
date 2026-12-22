@@ -2,13 +2,15 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { db } from "@/lib/firebase/admin";
 import { amountDue, personFee, personKey, type FeeBase, type PersonOps } from "@/lib/domain/reception";
-import { board, countsInTotals, people, stampState, type Board, type EventTotal, type OpsExpense, type OpsPayment, type OpsReg, type PayChoice } from "@/lib/domain/ops";
+import { board, countsInTotals, payMeansArrived, people, stampState, type StampCardNow, type Board, type EventTotal, type OpsExpense, type OpsPayment, type OpsReg, type PayChoice } from "@/lib/domain/ops";
 import type { PublicEvent } from "@/lib/domain/events";
 import { ymd } from "@/lib/format";
 import { getAccounting, listExpenses } from "@/lib/repo/accounting";
 import { listRegs } from "@/lib/repo/reception";
 import { adminCancelRegistration } from "@/lib/repo/registrations";
-import { settleVisitStamp } from "@/lib/repo/stamps";
+import { cardRef, settleVisitStamp } from "@/lib/repo/stamps";
+import { isStampSport } from "@/lib/domain/stamps";
+import { cardEnabledOf, cardStateOf } from "@/lib/domain/stampcard2";
 import { adminAdjustPoints } from "@/lib/repo/stampadmin";
 
 // 運営画面の読み書き。呼び出し側で requireOwner()(お金・スタンプ)か requireAdmin() を済ませること。
@@ -26,14 +28,28 @@ async function payments(eventId: string): Promise<OpsPayment[]> {
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<OpsPayment, "id">) }));
 }
 
-export type EventBoard = Board & { closed: boolean; waiting: number; expenses: OpsExpense[]; stamped: string[] };
+export type EventBoard = Board & { closed: boolean; waiting: number; expenses: OpsExpense[]; stamped: string[]; stampCards: Record<string, StampCardNow> };
 export async function loadBoard(eventId: string): Promise<EventBoard> {
   const [regs, pays, expenses, accounting, taps] = await Promise.all([listRegs(eventId), payments(eventId), listExpenses(eventId), getAccounting(eventId), ev(eventId).collection("stampTaps").get()]);
+  const stampCards = await stampCardsNow(taps.docs);
   return {
     ...board(regs, pays, expenses), closed: accounting.closed, expenses: expenses.filter((e) => !e.voided),
     waiting: regs.filter((r) => r.status === "waitlisted" || r.status === "offered").reduce((n, r) => n + r.partySize, 0),
-    stamped: taps.docs.map((d) => d.id),
+    stamped: taps.docs.map((d) => d.id), stampCards,
   };
+}
+
+// 付与した人のカードの、いまの状態。読めなくても運営画面は表示する(状態の行を出さないだけ)。
+async function stampCardsNow(taps: FirebaseFirestore.QueryDocumentSnapshot[]): Promise<Record<string, StampCardNow>> {
+  const list = taps.flatMap((d) => { const sport = d.data().sport; return isStampSport(sport) ? [{ id: d.id, sport, at: d.data().at }] : []; });
+  if (!list.length) return {};
+  try {
+    const cards = await db().getAll(...list.map((t) => cardRef(t.id, t.sport)));
+    return Object.fromEntries(list.map((t, i) => {
+      const d = cards[i].data(), st = cardStateOf(d);
+      return [t.id, { at: Number.isInteger(t.at) ? t.at as number : null, lap: st.lap, points: st.points, enabled: cardEnabledOf(d), exists: d !== undefined }];
+    }));
+  } catch { return {}; }
 }
 
 export async function loadTotals(events: PublicEvent[], now = Date.now()): Promise<EventTotal[]> {
@@ -68,7 +84,7 @@ export async function updatePerson(eventId: string, regId: string, key: string, 
   let settle = false; // お金が変わったときだけ(主催者の操作)、自動スタンプを確定する
   const res = await db().runTransaction(async (tx): Promise<OpsError> => {
     settle = false;
-    const [snap, closed, paySnap] = await Promise.all([tx.get(regRef), tx.get(acct(eventId)), tx.get(ev(eventId).collection("payments"))]);
+    const [snap, closed, paySnap, evSnap] = await Promise.all([tx.get(regRef), tx.get(acct(eventId)), tx.get(ev(eventId).collection("payments")), tx.get(ev(eventId))]);
     if (!snap.exists) return "not_found";
     const r = reg(snap.id, snap.data()!);
     if (r.status !== "confirmed") return "not_found";
@@ -120,10 +136,13 @@ export async function updatePerson(eventId: string, regId: string, key: string, 
     if (!toVoid.length && !add && !nameChange && JSON.stringify(ops[key]) === JSON.stringify(r.ops?.[key] ?? {})) return "ok";
     settle = fee !== before.feeYen || toVoid.length > 0 || add > 0;
     const now = Date.now();
+    // 開催の時間内に支払いを受け取った会員は、受付済みにする(受付チェックがないと、スタンプの自動付与が動かないため)。
+    // 入金が増えたときだけ(現金⇔PayPayの訂正では、来場とみなさない)。未払いに戻しても受付は取り消さない(受付画面で取り消せる)。
+    const arrived = add > voided && !!r.memberId && snap.data()!.checkedIn !== true && evSnap.exists && payMeansArrived(evSnap.data() as { startAt: unknown; endAt: unknown }, now);
     for (const p of toVoid) tx.update(ev(eventId).collection("payments").doc(p.id), { voided: true, voidReason: "運営画面で支払い状況を変更", voidedAt: now, voidedBy: by });
     if (add > 0) tx.create(ev(eventId).collection("payments").doc(), { at: now, by, amountYen: add, allocations: [{ regId: r.id, amountYen: add, person: key }], method: choice, voided: false });
-    tx.update(regRef, { ops, paidYen, updatedAt: now, ...(nameChange ? { nickname: patch.name, appliedName: patch.name } : {}) });
-    auditIn(tx, eventId, by, "ops_person", { regId: r.id, person: before.index, choice: choice ?? null, feeYen: fee, added: add, voided });
+    tx.update(regRef, { ops, paidYen, updatedAt: now, ...(arrived ? { checkedIn: true, checkedInAt: now, checkInVia: "ops" } : {}), ...(nameChange ? { nickname: patch.name, appliedName: patch.name } : {}) });
+    auditIn(tx, eventId, by, "ops_person", { regId: r.id, person: before.index, choice: choice ?? null, feeYen: fee, added: add, voided, ...(arrived ? { checkedIn: true } : {}) });
     return "ok";
   });
   // 入金がそろった場合の自動スタンプ(受付済みのときだけ付く。冪等)。

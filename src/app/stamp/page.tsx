@@ -5,6 +5,7 @@ import { buildTicketModel, TAP_NOTICE } from "@/lib/domain/stampticket";
 import { QR_STAMP_ENABLED, isStampSport } from "@/lib/domain/stamps";
 import { venueLinks } from "@/lib/repo/venues";
 import StampTickets from "./StampTickets";
+import AutoRefresh from "@/components/AutoRefresh";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "スタンプカード | PLAYCE", robots: { index: false, follow: false } };
@@ -37,5 +38,6 @@ export default async function StampPage({ searchParams }: { searchParams: Promis
   // 付け忘れ用QRで付いたスタンプは、チケットのイベントとは別の回に付くため、ハンコの演出の代わりに案内を出す(個数は表示用)。
   const n = sp.n === "2" ? 2 : 1;
   const notice = tapKey && tapKey !== "ok" ? { sport, text: TAP_NOTICE[tapKey] } : tapKey === "ok" && !animateSport ? { sport, text: `スタンプを${n}個、付けました` } : null;
-  return <StampTickets models={models} initialSport={sport ?? models[0]?.sport ?? "badminton"} notice={notice} animateSport={animateSport} qrScan={QR_STAMP_ENABLED} />;
+  // 開いたままの画面(ホーム画面のアプリの再表示を含む)にも、付いたスタンプを反映する。
+  return <><AutoRefresh seconds={30} /><StampTickets models={models} initialSport={sport ?? models[0]?.sport ?? "badminton"} notice={notice} animateSport={animateSport} qrScan={QR_STAMP_ENABLED} /></>;
 }

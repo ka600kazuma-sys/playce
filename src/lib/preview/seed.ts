@@ -26,10 +26,14 @@ export function seedStore(now = Date.now()): Map<string, Data> {
 
   // 今日: アプリ・Web・同行者・手動追加、支払い状況いろいろ、スタンプ付与済み/未付与
   event("pv-today", 0, "badminton", 500);
+  // 開催中にする(いつ確認しても、支払い→受付→スタンプの流れを試せるように)。
+  const jstAt = (ms: number) => `${new Date(ms + 9 * 3600e3).toISOString().slice(0, 19)}+09:00`;
+  Object.assign(s.get("events/pv-today")!, { startAt: jstAt(now), endAt: jstAt(now + 2 * 3600e3) });
   reg("pv-today", "r1", 500, { nickname: name(0), memberId: "pm0", ops: { rep: { host: true } } });
   reg("pv-today", "r2", 500, { nickname: name(1), memberId: "pm1", checkedIn: true });
   pay("pv-today", "r2", "rep", 500, "cash");
   s.set("events/pv-today/stampTaps/pm1", { memberId: "pm1", eventId: "pv-today", sport: "badminton", regId: "r2", at: now, via: "ops", earned: 1 });
+  s.set("stampCards/pm1_badminton", { memberId: "pm1", sport: "badminton", enabled: true, points: 1, lap: 1, model: 2, visits: 1, createdAt: now, updatedAt: now });
   reg("pv-today", "r3", 500, { nickname: name(2), memberId: "pm2" });
   pay("pv-today", "r3", "rep", 500, "paypay");
   reg("pv-today", "r4", 500, { nickname: name(3), memberId: "pm3" });

@@ -1,5 +1,7 @@
 // 主催者の「運営画面」の計算(画面・保存に依存しない純粋関数)。お金の元データは、既存の入金(payments)と経費(expenses)だけ。
 import { personFee, personKey, type PersonOps } from "./reception.ts";
+import { CHECKIN_BEFORE_MS } from "./checkin.ts";
+import { TAP_AFTER_MS } from "./stamps.ts";
 
 export type Method = "cash" | "paypay";
 export type PayChoice = "unpaid" | Method | "exempt";
@@ -101,6 +103,20 @@ export function defaultEventId(events: { id: string; day: string; status: string
   const list = live.length ? live : events;
   const asc = [...list].sort((a, b) => a.day.localeCompare(b.day));
   return (asc.find((e) => e.day === today) ?? asc.filter((e) => e.day < today).pop() ?? asc[0])?.id ?? null;
+}
+
+// 運営画面で支払いを受け取ったとき、受付(来場)も済んだとみなす時間: 開始の2時間前〜終了の6時間後。
+// この時間の外(事前の支払いや、後日の記録の整理)では、受付済みにしない。
+export function payMeansArrived(e: { startAt: unknown; endAt: unknown }, now: number): boolean {
+  const s = Date.parse(String(e.startAt)), end = Date.parse(String(e.endAt));
+  return Number.isFinite(s) && Number.isFinite(end) && now >= s - CHECKIN_BEFORE_MS && now <= end + TAP_AFTER_MS;
+}
+
+// 付与済みの表示に添える、本人のカードのいまの状態(本人の画面と見比べるため)。
+export type StampCardNow = { at: number | null; lap: number; points: number; enabled: boolean; exists: boolean };
+export function stampCardText(c: StampCardNow): string {
+  if (!c.exists) return "カードの記録がありません(開発者に知らせてください)";
+  return `本人のカード: ${c.lap}周目 ${c.points}/5${c.points === 0 && c.lap > 1 ? "(5ポイント到達で次の周へ)" : ""}${c.enabled ? "" : "・カードOFF(本人の画面では隠れます)"}`;
 }
 
 export type StampState = { can: true } | { can: false; given: boolean; reason: string };

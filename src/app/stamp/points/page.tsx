@@ -7,6 +7,7 @@ import { couponUsable, lapParity, pointsToNextReward } from "@/lib/domain/stampc
 import { rewardShort, rewardText } from "@/lib/domain/stampticket";
 import { dateText } from "@/lib/format";
 import CouponList from "./CouponList";
+import AutoRefresh from "@/components/AutoRefresh";
 import "../stamp.css";
 import "./points.css";
 
@@ -28,6 +29,7 @@ export default async function PointsPage() {
   const laterOnly = (c: MyCoupon) => couponUsable(c, my.sameDay, now) === "same_day"; // 発行された日には使えない設定のとき
   return (
     <main className="pt-page">
+      <AutoRefresh seconds={30} />
       <div className="pt-top"><h1>ポイント・クーポン</h1><Link href="/stamp" className="pt-link">スタンプカードへ</Link></div>
 
       {STAMP_SPORTS.map((sp) => {

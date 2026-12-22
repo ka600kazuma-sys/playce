@@ -3,7 +3,7 @@ import { requireAdmin } from "@/lib/auth/session";
 import { unreadCount } from "@/lib/repo/messages";
 import { listAllEvents } from "@/lib/repo/adminEvents";
 import { loadBoard, loadTotals, type EventBoard } from "@/lib/repo/ops";
-import { PAY_CHOICES, PAY_LABEL, defaultEventId, stampState, totalsAll, type Person } from "@/lib/domain/ops";
+import { PAY_CHOICES, PAY_LABEL, defaultEventId, stampCardText, stampState, totalsAll, type Person } from "@/lib/domain/ops";
 import { SPORT_LABEL, STATUS_LABEL, type PublicEvent } from "@/lib/domain/events";
 import { timeText, ymd } from "@/lib/format";
 import { AutoCheck, AutoSelect, ConfirmButton } from "./OpsControls";
@@ -205,6 +205,7 @@ function Row({ n, p, b, event, money, editing, href }: { n: number; p: Person; b
   const bind = [event.id, p.regId, p.key] as const;
   const stamp = money ? stampState(p, event.sport, !!p.memberId && b.stamped.includes(p.memberId)) : null;
   const paidAtReception = p.status === "received";
+  const cardNow = stamp && !stamp.can && stamp.given ? b.stampCards[p.memberId!] : undefined;
   return (
     <li className="flex gap-3 py-3">
       <span className="mt-1 grid h-9 w-9 flex-none place-items-center rounded-lg bg-[#e8edf6] text-sm font-bold text-[#566783]">{n}</span>
@@ -252,8 +253,9 @@ function Row({ n, p, b, event, money, editing, href }: { n: number; p: Person; b
           <div className="flex flex-wrap items-center justify-end gap-2">
             {stamp && (stamp.can
               ? <form action={stampAction.bind(null, event.id, p.regId)} className="mr-auto"><button className="rounded-lg bg-[#17365b] px-3 py-2 text-sm font-bold text-white">スタンプを付ける</button></form>
-              : stamp.given ? <span className="mr-auto rounded-lg bg-[#e3f3c4] px-3 py-2 text-sm font-bold text-[#2f4a12]">✓ スタンプ付与済み</span>
+              : stamp.given ? <span className="mr-auto rounded-lg bg-[#e3f3c4] px-3 py-2 text-sm font-bold text-[#2f4a12]">✓ スタンプ付与済み{cardNow?.at != null && ` ${timeText(new Date(cardNow.at).toISOString())}`}</span>
               : <span className="w-full text-[11px] text-[#5f6e88]">スタンプ不可: {stamp.reason}</span>)}
+            {cardNow && <span className="order-last w-full text-[11px] text-[#5f6e88]">{stampCardText(cardNow)}</span>}
             <Link href={`${href({ edit: `${p.regId}|${p.key}` })}#tabs`} aria-label={`${p.name}を編集`} className={small}>✏️</Link>
             {p.kind === "manual" ? (
               <form action={deleteManualAction.bind(null, event.id, p.regId)}><ConfirmButton message={`${p.name}さんを削除しますか？`} aria-label={`${p.name}を削除`} className={small}>🗑</ConfirmButton></form>

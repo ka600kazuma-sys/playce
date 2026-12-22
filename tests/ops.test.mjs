@@ -26,7 +26,7 @@ const { createMemDb } = await import("../src/lib/preview/memdb.ts");
 const { seedStore } = await import("../src/lib/preview/seed.ts");
 const { isOpsPreview } = await import("../src/lib/preview/mode.ts");
 const { amountDue } = await import("../src/lib/domain/reception.ts");
-const { board, countsInTotals, defaultEventId, people, stampState, totalsAll } = await import("../src/lib/domain/ops.ts");
+const { board, countsInTotals, defaultEventId, payMeansArrived, people, stampCardText, stampState, totalsAll } = await import("../src/lib/domain/ops.ts");
 const ops = await import("../src/lib/repo/ops.ts");
 const acc = await import("../src/lib/repo/accounting.ts");
 const rec = await import("../src/lib/repo/reception.ts");
@@ -266,4 +266,75 @@ test("受付で料金を下げて1人分が余っても、運営画面と受付�
   const regs = [{ id: "r", nickname: "甲", members: ["乙"], partySize: 2, status: "confirmed", feeYen: 1000, paidYen: 1500, source: "web", createdAt: 1, memberId: null }];
   const pays = [{ id: "p", at: 1, amountYen: 1500, voided: false, method: "cash", allocations: [{ regId: "r", amountYen: 1500, person: "rep" }] }];
   assert.equal(board(regs, pays, []).unpaidYen, 500);
+});
+
+// ---- 2026-12-22: 運営画面の支払いだけでは、受付チェックがなくスタンプが付かなかった ----
+const HOUR = 3600e3;
+const jstAt = (ms) => `${new Date(ms + 9 * HOUR).toISOString().slice(0, 19)}+09:00`;
+const at = (offsetMs) => Object.assign(store.get(`events/${E}`), { startAt: jstAt(Date.now() + offsetMs), endAt: jstAt(Date.now() + offsetMs + 2 * HOUR) });
+const tapOf = (m) => store.get(`events/${E}/stampTaps/${m}`);
+const cardPoints = (m) => store.get(`stampCards/${m}_badminton`)?.points ?? 0;
+
+test("支払い=来場とみなす時間: 開始2時間前〜終了6時間後だけ", () => {
+  const e = { startAt: "2026-12-22T19:00:00+09:00", endAt: "2026-12-22T21:00:00+09:00" }, t = (s) => Date.parse(`2026-12-${s}+09:00`);
+  assert.equal(payMeansArrived(e, t("22T16:59:00")), false);
+  assert.equal(payMeansArrived(e, t("22T17:00:00")), true);
+  assert.equal(payMeansArrived(e, t("23T03:00:00")), true);
+  assert.equal(payMeansArrived(e, t("23T03:01:00")), false);
+  assert.equal(payMeansArrived({ startAt: "x", endAt: "y" }, t("22T19:00:00")), false);
+});
+
+test("開催時間内に運営画面で支払いを受けると、受付済みになりスタンプが自動で1回だけ付く", async () => {
+  reset(); at(-HOUR);
+  const p = await get("テスト参加者D");
+  assert.equal(tapOf("pm3"), undefined);
+  assert.equal(await ops.updatePerson(E, p.regId, p.key, { choice: "cash" }, "主催者"), "ok");
+  assert.equal(regOf("r4").checkedIn, true);
+  assert.equal(regOf("r4").checkInVia, "ops");
+  assert.equal(tapOf("pm3").via, "reception");
+  assert.equal(cardPoints("pm3"), 1);
+  // 未払いに戻して、もう一度支払いにしても、2回は付かない
+  await ops.updatePerson(E, p.regId, p.key, { choice: "unpaid" }, "主催者");
+  await ops.updatePerson(E, p.regId, p.key, { choice: "paypay" }, "主催者");
+  assert.equal(cardPoints("pm3"), 1);
+});
+
+test("開催時間の外の支払いでは、受付にもスタンプにもならない。免除だけでも受付にしない", async () => {
+  for (const offset of [5 * HOUR, -30 * HOUR]) {
+    reset(); at(offset);
+    const p = await get("テスト参加者D");
+    assert.equal(await ops.updatePerson(E, p.regId, p.key, { choice: "cash" }, "主催者"), "ok");
+    assert.equal(regOf("r4").checkedIn, false);
+    assert.equal(tapOf("pm3"), undefined);
+  }
+  reset(); at(-HOUR);
+  const p = await get("テスト参加者D");
+  await ops.updatePerson(E, p.regId, p.key, { choice: "exempt" }, "主催者");
+  assert.equal(regOf("r4").checkedIn, false);
+  assert.equal(tapOf("pm3"), undefined);
+});
+
+test("付与済みの人には、本人のカードのいまの状態を添える(5ポイント到達・OFF・記録なしが分かる)", async () => {
+  reset();
+  assert.deepEqual((await ops.loadBoard(E)).stampCards.pm1, { at: tapOf("pm1").at, lap: 1, points: 1, enabled: true, exists: true });
+  Object.assign(store.get("stampCards/pm1_badminton"), { lap: 2, points: 0, enabled: false });
+  const c = (await ops.loadBoard(E)).stampCards.pm1;
+  assert.match(stampCardText(c), /2周目 0\/5\(5ポイント到達で次の周へ\)・カードOFF/);
+  store.delete("stampCards/pm1_badminton");
+  assert.match(stampCardText((await ops.loadBoard(E)).stampCards.pm1), /カードの記録がありません/);
+});
+
+test("参加者のスタンプ画面は、開いたままでも最新を取り直す", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const f of ["../src/app/stamp/page.tsx", "../src/app/stamp/points/page.tsx"]) assert.match(await readFile(new URL(f, import.meta.url), "utf8"), /<AutoRefresh seconds=\{30\} \/>/);
+});
+
+test("事前に入金済みの人の支払い方法を訂正しただけでは、受付にもスタンプにもならない", async () => {
+  reset(); at(5 * HOUR);
+  const p = await get("テスト参加者D");
+  await ops.updatePerson(E, p.regId, p.key, { choice: "cash" }, "主催者"); // 事前の入金
+  at(-HOUR);
+  assert.equal(await ops.updatePerson(E, p.regId, p.key, { choice: "paypay" }, "主催者"), "ok");
+  assert.equal(regOf("r4").checkedIn, false);
+  assert.equal(tapOf("pm3"), undefined);
 });
