@@ -194,3 +194,10 @@
 - 検査: npm test 317件成功・tsc 成功・build 成功。`npm audit` は更新の前後で同じ(本番依存 moderate 1件=fast-xml-parser、開発用込み 15件。High/Critical なし)。
 - 補足: 16.5.2 は next build 時に AGENTS.md へ指示ブロックを自動追記する。パッケージ由来の指示のため取り込んでいない。
 - 未確認: このアプリが各勧告の条件に当たるか、本番環境での挙動。
+
+## 2026-12-22 運営画面プレビュー(feature/admin-ops-preview・未公開)
+
+- 確認日: 2026-12-22 / 参照元: https://api.github.com/repos/vercel/next.js/security-advisories / 対象: next 16.5.2
+- 結果: 2026-12-15 公開の8件は 16.5.2 が修正版。一覧の古い4件(GHSA-39w2-rjm5-chcv、4jqv-mc3x-m676、mcj8-r9mp-w47p、f87g-xv8r-7p7x)は、修正版の記載が仮の値で、影響の有無は未確認。一覧は先頭ページのみ、末尾は要約での確認。React・Firebase の勧告は今回未確認。
+- 依存: 変更なし。npm audit(本番依存)は High 以上なし。osv-scanner は Medium 3・Low 1(fast-xml-parser、minimatch)で、未修正(今回の変更以前から)。
+- 認証への影響: 開発サーバー+PLAYCE_OPS_PREVIEW=1 のときだけ、ログインなし・メモリ上のDB(src/lib/preview/mode.ts)。本番ビルドで、フラグを立てても /admin はログインへ転送、/api/preview/role は 404 を確認。

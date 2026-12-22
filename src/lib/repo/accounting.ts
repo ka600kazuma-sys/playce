@@ -13,7 +13,7 @@ const exp = (eventId: string) => db().collection("events").doc(eventId).collecti
 
 export async function listExpenses(eventId: string): Promise<ExpenseView[]> {
   if (!validId(eventId)) return [];
-  const snap = await exp(eventId).orderBy("at", "desc").limit(300).get();
+  const snap = await exp(eventId).orderBy("at", "desc").limit(2000).get(); // 経費の合計はこの一覧から集計する
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ExpenseView, "id">) }));
 }
 
@@ -63,6 +63,24 @@ export async function setClosed(eventId: string, closed: boolean, reason: string
     if (closed && new Date((ev.data() as { endAt: string }).endAt) > new Date()) return "invalid"; // 終了前は確定できない
     const history = [...(cur.history ?? []), { at: Date.now(), by, action: closed ? "close" : "reopen", ...(closed ? {} : { reason }) }];
     tx.set(ref, { closed, ...(closed ? { closedAt: Date.now(), closedBy: by } : {}), history });
+    return "ok";
+  });
+}
+
+// 経費の修正。元の記録は書き換えず「取消」にして、新しい記録を作る(入出金の記録を消さない、という既存の決まりに合わせる)。
+export async function editExpense(eventId: string, expenseId: string, input: { description: string; amountYen: number }, by: string): Promise<OpResult> {
+  if (!validId(eventId) || !validId(expenseId) || input.description.length < 1 || input.description.length > 100
+    || !Number.isInteger(input.amountYen) || input.amountYen < 1 || input.amountYen > 10_000_000) return "invalid";
+  const ref = exp(eventId).doc(expenseId);
+  return db().runTransaction(async (tx) => {
+    const [s, closed] = await Promise.all([tx.get(ref), tx.get(acct(eventId))]);
+    if (!s.exists) return "not_found";
+    if (closed.exists && (closed.data() as { closed?: boolean }).closed) return "closed";
+    const cur = s.data() as Omit<ExpenseView, "id">;
+    if (cur.voided) return "invalid"; // すでに修正・削除されている(二重送信)
+    if (cur.description === input.description && cur.amountYen === input.amountYen) return "ok";
+    tx.update(ref, { voided: true, voidReason: "運営画面で修正", voidedAt: Date.now(), voidedBy: by });
+    tx.create(exp(eventId).doc(), { at: cur.at, by, category: cur.category, description: input.description, amountYen: input.amountYen, voided: false, replaces: expenseId });
     return "ok";
   });
 }

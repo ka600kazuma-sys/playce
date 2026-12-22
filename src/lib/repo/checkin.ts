@@ -1,3 +1,4 @@
+import { amountDue, type FeeBase } from "@/lib/domain/reception";
 import "server-only";
 import { db } from "@/lib/firebase/admin";
 import { eventSchema, type PublicEvent } from "@/lib/domain/events";
@@ -86,7 +87,7 @@ export async function checkinState(event: PublicEvent, who: Who): Promise<Checki
   if (!isStampSport(event.sport)) return { ...base, stamp: "unsupported" };
   const [tap, card] = await Promise.all([tapRef(event.id, who.memberId).get(), cardRef(who.memberId, event.sport).get()]);
   if (tap.exists) return { ...base, stamp: "awarded" };
-  if (!((d.feeYen as number) * (d.partySize as number) > 0)) return { ...base, stamp: "free" };
+  if (!(amountDue(d as FeeBase) > 0)) return { ...base, stamp: "free" };
   return { ...base, stamp: cardEnabledOf(card.data()) ? "pending" : "off" };
 }
 

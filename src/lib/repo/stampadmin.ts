@@ -1,9 +1,11 @@
+import { FieldValue } from "firebase-admin/firestore";
+import { amountDue, withoutFeeOverrides, type FeeBase } from "@/lib/domain/reception";
 import "server-only";
 import { db } from "@/lib/firebase/admin";
 import { eventSchema } from "@/lib/domain/events";
 import { isStampSport, type StampSport } from "@/lib/domain/stamps";
 import { LAP_SIZE, cardEnabledOf, cardStateOf, newCardFields, parseLapRewards, planAward, revokePoints, stateOf, totalOf, type LapRewards, type Reward, DEFAULT_LAP_REWARDS } from "@/lib/domain/stampcard2";
-import { cardRef, configRef, couponRef, eventRef, policyFromSnap, prepCoupons, rewardsFromSnap, settleVisitStamp, validId, writeCoupons, type CouponPolicy } from "@/lib/repo/stamps";
+import { cardRef, configRef, couponRef, eventRef, policyFromSnap, prepCoupons, rewardsFromSnap, settleVisitStamp, tapRef, validId, writeCoupons, type CouponPolicy } from "@/lib/repo/stamps";
 import { rankMemberHits, type MemberSearchHit } from "@/lib/domain/member-search";
 
 // 主催者専用(呼び出し側で requireAdmin() を済ませること)。ポイント・クーポンの手動操作。すべて監査用の記録(stampLedger / クーポンの履歴)を残す。
@@ -53,7 +55,7 @@ export async function memberStamp(memberId: string): Promise<MemberStamp | null>
 export type GrantResult = { result: "ok" | "invalid" | "not_found" | "needs_confirm" | "duplicate"; affected?: CouponRow[]; couponsIssued?: number; expectKey?: string };
 // ポイントの付与(count>0)と取り消し(count<0)。理由必須。付与は、5ポイントを超えた分を繰り越し、跨いだ特典のクーポンを漏れなく発行する。
 // 取り消しで、すでに発行したクーポンの条件を割り込む場合は、確認(confirm=true)がなければ実行せず、影響するクーポンを返す。確認のうえで実行すると、未使用のクーポンは取り消し、使用済みは触らない(警告のみ)。
-export async function adminAdjustPoints(a: { memberId: string; sport: string; count: number; reason: string; note: string; opId: string; confirm: boolean; expect?: string; by: string }, now = Date.now()): Promise<GrantResult> {
+export async function adminAdjustPoints(a: { memberId: string; sport: string; count: number; reason: string; note: string; opId: string; confirm: boolean; expect?: string; by: string; event?: { eventId: string; regId: string } }, now = Date.now()): Promise<GrantResult> {
   if (!validId(a.memberId) || !validId(a.opId) || !isStampSport(a.sport) || !Number.isInteger(a.count) || a.count === 0 || Math.abs(a.count) > 100 || !reasonOk(a.reason) || !noteOk(a.note)) return { result: "invalid" };
   const sport = a.sport as StampSport;
   return db().runTransaction(async (tx): Promise<GrantResult> => {
@@ -63,6 +65,8 @@ export async function adminAdjustPoints(a: { memberId: string; sport: string; co
     ]);
     if (led.exists) return { result: "duplicate" };
     if (!mem.exists) return { result: "not_found" };
+    const tap = a.event ? await tx.get(tapRef(a.event.eventId, a.memberId)) : null;
+    if (tap?.exists) return { result: "duplicate" };
     const now2 = now, base = { memberId: a.memberId, sport, reason: a.reason, note: a.note, by: a.by, at: now2 };
     if (a.count > 0) {
       const plan = planAward(card.data(), a.count, `adm_${a.opId}`, rewardsFromSnap(cfg));
@@ -70,6 +74,10 @@ export async function adminAdjustPoints(a: { memberId: string; sport: string; co
       writeCoupons(tx, cfg, { memberId: a.memberId, sport, eventId: null, sourceKey: `adm_${a.opId}`, coupons: cps, now: now2, reason: `管理者付与(${a.reason})` });
       const fields = { lap: plan.after.lap, points: plan.after.points, model: 2, updatedAt: now2 };
       if (card.exists) tx.update(card.ref, fields); else tx.create(card.ref, { ...newCardFields(a.memberId, sport, now2), ...fields });
+      if (a.event) {
+        tx.create(tapRef(a.event.eventId, a.memberId), { memberId: a.memberId, eventId: a.event.eventId, sport, regId: a.event.regId, at: now2, via: "ops", earned: a.count, totalBefore: totalOf(plan.before), pointsAfter: plan.after.points, lapAfter: plan.after.lap });
+        tx.set(cardRef(a.memberId, sport), { visits: FieldValue.increment(1), lastTapAt: now2 }, { merge: true });
+      }
       tx.create(ledgerRef(a.opId), { ...base, kind: "bonus", delta: a.count, totalBefore: totalOf(plan.before), couponIds: cps.map((c) => c.id) });
       return { result: "ok", couponsIssued: cps.length };
     }
@@ -140,10 +148,13 @@ async function redeemCouponTx(eventId: string, regId: string, couponId: string, 
     if (acct.exists && acct.data()?.closed === true) return "closed";
     if (r.partySize !== 1) return "group";
     if (r.couponId) return "already_has";
-    const base = r.feeYen as number, fee = c.kind === "free" ? 0 : Math.max(0, base - (c.yen as number));
-    if (fee * r.partySize < (r.paidYen ?? 0)) return "paid";
+    const current = amountDue(r as FeeBase); // 1人分の申込なので、これがいまの請求額(運営画面の個別額・免除を含む)
+    if (current === 0) return "invalid"; // 請求が0円の申込には、クーポンを消費しない
+    const base = current, fee = c.kind === "free" ? 0 : Math.max(0, base - (c.yen as number));
+    if (fee < (r.paidYen ?? 0)) return "paid";
+    const ops = withoutFeeOverrides((r as FeeBase).ops);
     tx.update(cp.ref, { status: "used", usedAt: now, usedEventId: eventId, usedRegId: regId, usedBy: by });
-    tx.update(regRef, { feeYen: fee, baseFeeYen: base, couponId, couponYen: base - fee, updatedAt: now });
+    tx.update(regRef, { ...(ops ? { ops } : {}), feeYen: fee, baseFeeYen: base, couponId, couponYen: base - fee, updatedAt: now });
     tx.set(eventRef(eventId).collection("audit").doc(), { at: now, by, action: "coupon_use", regId, couponId, from: base, to: fee });
     tx.set(ledgerRef(`cu_${couponId}`), { memberId: c.memberId, sport: c.sport, kind: "coupon_use", delta: 0, reason: "クーポン使用", note: "", by, at: now, couponId, eventId });
     return "ok";

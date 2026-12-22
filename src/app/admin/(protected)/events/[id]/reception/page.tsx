@@ -120,7 +120,7 @@ export default async function Reception({ params, searchParams }: { params: Prom
                 <div className="flex-1">
                   <div className="font-semibold">{r.nickname} <span className="text-sm font-normal">{r.partySize}人 （{entryLabel(r.source, r.guestLinked)}）</span>{r.tapped && <span className="ml-2 rounded bg-emerald-100 px-2 py-0.5 text-xs font-semibold">タグ受付</span>}{r.reservationNo && <span className="ml-2 rounded bg-sky-100 px-2 py-0.5 text-xs font-semibold" data-testid="resno">予約番号 {r.reservationNo}</span>}{r.reconfirm && <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs font-normal">日程の継続確認待ち</span>}</div>
                   {r.members.length > 0 && <div className="text-xs text-gray-500">同行: {r.members.join("、")}</div>}
-                  {money && <div className="text-sm">料金 {yen(r.feeYen)}×{r.partySize} = {yen(amountDue(r))} / 入金 {yen(r.paidYen)} / <strong>{bal > 0 ? `残 ${yen(bal)}` : "支払い済み"}</strong></div>}
+                  {money && <div className="text-sm">料金 {yen(r.feeYen)}×{r.partySize} = {yen(amountDue(r))}{amountDue(r) !== r.feeYen * r.partySize && "(運営画面で調整あり)"} / 入金 {yen(r.paidYen)} / <strong>{bal > 0 ? `残 ${yen(bal)}` : "支払い済み"}</strong></div>}
                 </div>
               </div>
               {!money && <div className="rounded-xl bg-blue-50 p-2 text-sm">{entryLabel(r.source, r.guestLinked)} ・ {r.checkedIn ? "受付済み" : "未受付"}</div>}

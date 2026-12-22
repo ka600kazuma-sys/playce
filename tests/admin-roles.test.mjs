@@ -480,7 +480,7 @@ test("共有パスワードの変更画面は requireOwner。ナビと管理ホ�
   const read = (f) => readFileSync(new URL(`../src/app/admin/(protected)/${f}`, import.meta.url), "utf8");
   for (const f of ["password/page.tsx", "password/actions.ts"]) assert.ok(read(f).includes("await requireOwner()") && !read(f).includes("requireAdmin"), f);
   assert.match(read("layout.tsx"), /admin\.role === "owner" && <Link href="\/admin\/password"/);
-  assert.match(read("page.tsx"), /money && <li><Link href="\/admin\/password"/);
+  assert.doesNotMatch(read("page.tsx"), /\/admin\/password/); // 運営画面のメニューは、下部にレイアウトのもの(上の行で検査)を出す
 });
 
 test("競合: 確認のあとで停止・パスワード変更・無効化があれば、管理者の追加も停止の解除もできない", async () => {

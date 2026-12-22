@@ -1,3 +1,4 @@
+import { amountDue, type FeeBase } from "@/lib/domain/reception";
 import "server-only";
 import { createHash } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
@@ -246,7 +247,7 @@ export async function settleVisitStamp(eventId: string, regId: string, now = Dat
     const [card, done, mem] = await Promise.all([tx.get(cardRef(memberId, sport)), tx.get(tapRef(eventId, memberId)), tx.get(db().collection("members").doc(memberId))]);
     if (done.exists) return "already";
     if (!mem.exists) return "skip"; // 削除されたメンバーのカードを作り直さない
-    const due = (r.feeYen as number) * (r.partySize as number);
+    const due = amountDue(r as FeeBase);
     if (!(due > 0)) return "hold";
     if (r.checkedIn !== true || (!r.tagCheckedAt && (r.paidYen ?? 0) < due)) return "waiting";
     if (!cardEnabledOf(card.data())) return "off";
@@ -274,7 +275,7 @@ export async function settleEventStamps(eventId: string, now = Date.now()): Prom
   if (!validId(eventId)) return 0;
   const regs = (await eventRef(eventId).collection("registrations").get()).docs.filter((d) => {
     const r = d.data();
-    return r.status === "confirmed" && r.checkedIn === true && typeof r.memberId === "string" && (r.feeYen as number) * (r.partySize as number) > 0 && (!!r.tagCheckedAt || (r.paidYen ?? 0) >= (r.feeYen as number) * (r.partySize as number));
+    return r.status === "confirmed" && r.checkedIn === true && typeof r.memberId === "string" && amountDue(r as FeeBase) > 0 && (!!r.tagCheckedAt || (r.paidYen ?? 0) >= amountDue(r as FeeBase));
   });
   let n = 0;
   for (const d of regs) { try { if ((await settleVisitStamp(eventId, d.id, now)) === "awarded") n++; } catch { /* 次回の表示で再試行 */ } }
