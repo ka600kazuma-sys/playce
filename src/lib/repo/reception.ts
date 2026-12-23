@@ -4,7 +4,7 @@ import type { RegStatus } from "@/lib/domain/registration";
 import { amountDue, withoutFeeOverrides, type PersonOps } from "@/lib/domain/reception";
 import { classifyCheckIn } from "@/lib/domain/offline";
 import { currentNicknames } from "@/lib/repo/members";
-import { settleVisitStamp } from "@/lib/repo/stamps";
+import { prepareStampRevoke, settleVisitStamp } from "@/lib/repo/stamps";
 import { parseHeardFrom, parseVisit, withCompanionVisit, type CompanionVisit, type HeardFrom, type Visit } from "@/lib/domain/attribution";
 
 // 受付・支払いのあと、スタンプの確定を試みる(順序不問・冪等。失敗しても受付・支払い自体は成功のまま)。
@@ -111,9 +111,17 @@ export async function voidPayment(eventId: string, paymentId: string, reason: st
     if (p.voided) return "ok";
     if (isClosedSnap(closed)) return "closed";
     const snaps = await Promise.all(p.allocations.map((a) => tx.get(ev(eventId).collection("registrations").doc(a.regId))));
+    // 申込ごとの取り消し後の入金額(まとめ払いで同じ申込が複数回出ることがあるので合算する)。
+    const after = new Map<string, { ref: FirebaseFirestore.DocumentReference; data: Raw }>();
     snaps.forEach((s, i) => {
-      if (s.exists) tx.update(s.ref, { paidYen: Math.max(0, ((s.data() as Raw).paidYen ?? 0) - p.allocations[i].amountYen), updatedAt: Date.now() });
+      if (!s.exists) return;
+      const cur = after.get(s.id)?.data ?? (s.data() as Raw);
+      after.set(s.id, { ref: s.ref, data: { ...cur, paidYen: Math.max(0, (cur.paidYen ?? 0) - p.allocations[i].amountYen) } });
     });
+    const revokes: (() => void)[] = []; // 読み取りは、書き込みの前にすべて終える
+    for (const [regId, x] of after) { const w = await prepareStampRevoke(tx, eventId, regId, x.data, by); if (w) revokes.push(w); }
+    for (const x of after.values()) tx.update(x.ref, { paidYen: x.data.paidYen, updatedAt: Date.now() });
+    for (const w of revokes) w();
     tx.update(payRef, { voided: true, voidReason: reason, voidedAt: Date.now(), voidedBy: by });
     audit(tx, eventId, by, "payment_void", { paymentId, reason });
     return "ok";

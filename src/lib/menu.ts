@@ -10,6 +10,7 @@ const ALL: MenuItem[] = [
   { id: "matches", label: "試合情報", icon: "chart", href: "/matches", ready: true },
   { id: "record", label: "対戦成績", icon: "chart", href: "/soon/record", ready: false, badge: "任意" },
   { id: "notices", label: "お知らせ", icon: "bell", href: "/soon/notices", ready: false },
+  { id: "guide", label: "はじめての方へ", icon: "user", href: "/guide", ready: true },
   { id: "contact", label: "主催者への連絡", icon: "mail", href: "/contact", ready: true },
   { id: "div", label: "", icon: "", divider: true },
   { id: "settings", label: "設定", icon: "gear", href: "/settings", ready: true },

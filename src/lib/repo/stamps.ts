@@ -8,7 +8,7 @@ import {
   DEFAULT_TIERS, QR_STAMP_ENABLED, STAMP_SPORTS, TAP_AFTER_MS, isQrCount, qrToken, verifyQrToken, decideTap, isStampSport, parseTiers, tapWindow,
   type AllTiers, type StampSport, type TapResult, type Tiers,
 } from "@/lib/domain/stamps";
-import { DEFAULT_LAP_REWARDS, cardEnabledOf, cardStateOf, couponUsable, newCardFields, parseLapRewards, planAward, totalOf, type CouponPlan, type LapRewards } from "@/lib/domain/stampcard2";
+import { DEFAULT_LAP_REWARDS, LAP_SIZE, cardEnabledOf, cardStateOf, couponUsable, newCardFields, parseLapRewards, planAward, revokePoints, totalOf, type CouponPlan, type LapRewards } from "@/lib/domain/stampcard2";
 import { formSecret } from "@/lib/repo/formtoken";
 import { listPublicEvents } from "@/lib/repo/events";
 import { SYSTEM_NAME } from "@/lib/domain/adminAccount";
@@ -268,6 +268,44 @@ export async function settleVisitStamp(eventId: string, regId: string, now = Dat
     tx.create(auditRef(), auditEntry(!r.tagCheckedAt && by ? { name: by, role: "owner" } : SYSTEM_NAME, "stamp", `${String(r.nickname ?? "不明")}さんにスタンプ${earned}個を付与(${how}・イベント「${ev.title}」)`, now));
     return "awarded";
   });
+}
+
+// ---- 入金の取り消し(未払いに戻す) → 支払い確認で付けたスタンプを戻す ----
+// 対象は、受付+支払い確認で自動付与した記録(via: "reception")だけ。タグかざし受付(支払いを条件にしない)・主催者の手動付与・過去のタグ/QRは戻さない。
+// 参加費0円(主催者・免除など)になった人も戻さない。付与の記録(stampTaps)は削除するため、あとで支払いを確認すると、もう一度付く。
+// この付与で条件を満たした未使用のクーポンは取り消す(再到達で再発行)。使用済みのクーポンはそのまま残す。
+// 入金の取り消しと同じトランザクションで行う。読み取りだけをして、書き込みの関数を返す(呼び出し側は、ほかの書き込みの前に呼び、あとで実行する)。
+export async function prepareStampRevoke(tx: FirebaseFirestore.Transaction, eventId: string, regId: string, after: FirebaseFirestore.DocumentData, by: string, now = Date.now()): Promise<(() => void) | null> {
+  const memberId = after.memberId;
+  if (typeof memberId !== "string" || !validId(memberId)) return null;
+  if (after.tagCheckedAt) return null; // タグ受付は支払いを条件にしない(支払いで付いたあとに、かざした場合も同じ)
+  const due = amountDue(after as FeeBase);
+  if (!(due > 0) || (after.paidYen ?? 0) >= due) return null;
+  const tap = await tx.get(tapRef(eventId, memberId));
+  const t = tap.data();
+  if (!t || t.via !== "reception" || t.regId !== regId || !isStampSport(t.sport)) return null;
+  const sport = t.sport as StampSport, earned = Number.isInteger(t.earned) && t.earned > 0 ? (t.earned as number) : 1;
+  const [card, cps] = await Promise.all([
+    tx.get(cardRef(memberId, sport)),
+    tx.get(db().collection("coupons").where("memberId", "==", memberId).where("sport", "==", sport)),
+  ]);
+  const issued = cps.docs.filter((d) => d.data().status !== "cancelled" && (d.data().lap ?? 0) > 0)
+    .map((d) => ({ doc: d, lap: d.data().lap as number, threshold: d.data().threshold as 3 | 5, reward: { kind: "free" as const }, used: d.data().status === "used" }));
+  const r = card.exists ? revokePoints(cardStateOf(card.data()), Math.min(earned, 100 * LAP_SIZE), issued) : null;
+  const affected = (r?.affected ?? []) as unknown as typeof issued;
+  return () => {
+    tx.delete(tap.ref);
+    if (r) {
+      const visits = card.data()?.visits;
+      tx.update(card.ref, { lap: r.state.lap, points: r.state.points, model: 2, visits: Number.isInteger(visits) ? Math.max(0, (visits as number) - 1) : 0, updatedAt: now });
+    }
+    for (const x of affected) if (!x.used) tx.update(x.doc.ref, { status: "cancelled", cancelledAt: now, cancelledBy: by, cancelReason: "ポイント取り消し(入金の取り消し)" });
+    tx.set(db().collection("stampLedger").doc(`rv_${eventId}_${memberId}_${now}`), {
+      memberId, sport, kind: "revoke", delta: -earned, reason: "入金の取り消し", note: "", by, at: now, eventId,
+      cancelledCoupons: affected.filter((x) => !x.used).map((x) => x.doc.id), usedCouponsKept: affected.filter((x) => x.used).map((x) => x.doc.id),
+    });
+    tx.create(auditRef(), auditEntry({ name: by, role: "owner" }, "stamp", `${String(after.nickname ?? "不明")}さんのスタンプ${earned}個を取り消し(入金の取り消し)`, now));
+  };
 }
 
 // 受付・支払いが済んでいるのに、スタンプの確定だけが失敗して残っている申込を確定し直す(受付画面を開いたときに呼ぶ。冪等)。

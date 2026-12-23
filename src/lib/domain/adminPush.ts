@@ -23,3 +23,11 @@ export function signupPush(ev: { id: string; startAt: string; sport: string }, n
     url: `/admin/events/${ev.id}`,
   };
 }
+
+// クーポン使用の通知(主催者宛て)。ニックネーム・クーポン内容・使用日時(日本時間)だけを入れる。
+export function couponUsePush(nickname: string, coupon: { kind: "discount" | "free"; yen: number }, usedAt: number) {
+  const t = new Date(usedAt + 9 * 3600e3);
+  const when = `${t.getUTCMonth() + 1}/${t.getUTCDate()}(${JST_WEEK[t.getUTCDay()]}) ${t.getUTCHours()}:${String(t.getUTCMinutes()).padStart(2, "0")}`;
+  const content = coupon.kind === "free" ? "参加費1回無料" : `${coupon.yen}円引き`;
+  return { title: "PLAYCE クーポン使用", body: `${Array.from(nickname).slice(0, 20).join("")}さん ${content} ${when}使用`, url: "/admin" };
+}

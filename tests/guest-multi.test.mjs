@@ -3,12 +3,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
-import { MULTI_EVENT_IDS, multiTitle, buildReserveBody, summarize, failText, FAIL_MSG } from "../src/lib/domain/guestMulti.ts";
+import { MULTI_LIST_MAX, pickMultiEvents, multiTitle, buildReserveBody, summarize, failText, FAIL_MSG } from "../src/lib/domain/guestMulti.ts";
 import { guestCompanionsSchema, MAX_GUEST_COMPANIONS, isIdemKeyShape } from "../src/lib/domain/guest.ts";
 
-test("対象は指定の5件(既存の /g/{ID} と同じID)", () => {
-  assert.deepEqual([...MULTI_EVENT_IDS], ["M8MwTtJ51qQzyz9Thxpr", "8QQRpAN59VynDc69NSgs", "CFHiijljga5C5BAiAcDg", "fPT1nId16yaY6HUQKGDQ", "UiOB9ieVvvjYLRmMf3Ej"]);
-  for (const id of MULTI_EVENT_IDS) assert.match(id, /^[A-Za-z0-9_-]{1,64}$/);
+test("対象は、これから開催の公開中だけ(過去・中止・延期・下書き・非表示は出さない)。近い順で一覧の上限あり", () => {
+  const now = Date.parse("2026-12-23T12:00:00+09:00");
+  const ev = (id, day, status = "published") => ({ id, status, startAt: `${day}T19:00:00+09:00` });
+  const list = [ev("later", "2027-02-01"), ev("past", "2026-12-22"), ev("c", "2027-01-05", "cancelled"), ev("p", "2027-01-05", "postponed"), ev("d", "2027-01-05", "draft"), ev("h", "2027-01-05", "hidden"), ev("soon", "2026-12-23")];
+  assert.deepEqual(pickMultiEvents(list, now).map((e) => e.id), ["soon", "later"]);
+  const many = Array.from({ length: MULTI_LIST_MAX + 1 }, (_, i) => ev(`e${i}`, `2027-0${3 + Math.floor(i / 28)}-${String((i % 28) + 1).padStart(2, "0")}`));
+  assert.equal(pickMultiEvents(many, now).length, MULTI_LIST_MAX);
 });
 test("送信本文: 同行者はイベントごと、空の行は送らず、既存APIの検証を通る", () => {
   const a = buildReserveBody({ eventId: "E1", nickname: "たろう", key: "k".repeat(22), companions: ["はなこ", "  ", " じろう "], heardFrom: "", website: "" });

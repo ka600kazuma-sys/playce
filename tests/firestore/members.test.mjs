@@ -147,7 +147,9 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     const ta = await sessionFor(a);
     const get = (p, cookie) => fetch(BASE + p, { redirect: "manual", headers: cookie ? { cookie: `playce_member=${cookie}` } : {} });
     const toLogin = async (p, cookie) => { const r = await get(p, cookie); return [307, 308].includes(r.status) && /\/login\?next=/.test(r.headers.get("location") ?? ""); };
-    for (const p of [`/events/${ev}/apply`, `/events/${ev}/mine`, "/account"]) { assert.ok(await toLogin(p), p); assert.ok(await toLogin(p, "forged"), p); assert.ok(await toLogin(p, ta.slice(0, -1) + (ta.endsWith("A") ? "B" : "A")), p); }
+    for (const p of [`/events/${ev}/mine`, "/account"]) { assert.ok(await toLogin(p), p); assert.ok(await toLogin(p, "forged"), p); assert.ok(await toLogin(p, ta.slice(0, -1) + (ta.endsWith("A") ? "B" : "A")), p); }
+    const toGuest = async (cookie) => { const r = await get(`/events/${ev}/apply`, cookie); return [307, 308].includes(r.status) && (r.headers.get("location") ?? "").endsWith(`/g/${ev}`); }; // 未ログインの申込は、アカウントなしの申込へ
+    assert.ok(await toGuest()); assert.ok(await toGuest("forged"));
     assert.equal((await get("/login")).status, 200); assert.equal((await get("/signup")).status, 200);
     const apply_ = await (await get(`/events/${ev}/apply`, ta)).text(); assert.ok(apply_.includes(a.nickname)); assert.ok(!apply_.includes(b.nickname));
     const mine = await (await get(`/events/${ev}/mine`, ta)).text(); assert.ok(mine.includes(a.nickname)); assert.ok(!mine.includes(b.nickname) && !mine.includes("scrypt$"));
@@ -155,6 +157,6 @@ if (process.env.RUN_FIRESTORE_TESTS !== "1" || process.env.FIRESTORE_EMULATOR_HO
     const me = await (await get("/me", ta)).text(); assert.ok(me.includes("自分の参加予定") && !me.includes(b.nickname));
     for (const p of ["/admin", "/admin/members", `/admin/events/${ev}/reception`]) { const r = await fetch(BASE + p, { redirect: "manual", headers: { cookie: `playce_member=${ta}` } }); assert.ok([307, 308].includes(r.status) && /\/admin\/login/.test(r.headers.get("location") ?? ""), p); }
     const cal = await (await get("/")).text(); assert.ok(!cal.includes("scrypt$"));
-    await Mem.deleteMemberSession(ta); assert.ok(await toLogin(`/events/${ev}/apply`, ta));                  // ログアウト後は、もう入れない
+    await Mem.deleteMemberSession(ta); assert.ok(await toGuest(ta));                  // ログアウト後は、会員の申込画面には入れない
   });
 }

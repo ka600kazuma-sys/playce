@@ -1,7 +1,7 @@
 import "server-only";
 import { db } from "@/lib/firebase/admin";
 import { sendToTokens } from "@/lib/firebase/messaging";
-import { MESSAGE_PUSH, shouldNotifyMessage, signupPush } from "@/lib/domain/adminPush";
+import { MESSAGE_PUSH, couponUsePush, shouldNotifyMessage, signupPush } from "@/lib/domain/adminPush";
 import { PUSH_BATCH, PUSH_MAX_DEVICES, isPushToken, shouldPrune } from "@/lib/domain/push";
 import { hashSecret } from "@/lib/domain/registration";
 import { sessionOwner, unverifiable, type SessionData } from "@/lib/repo/adminSessions";
@@ -103,5 +103,18 @@ export async function notifyAdminsOfSignup(ev: { id: string; startAt: string; sp
   }
 }
 
-// 申込の応答を待たせすぎない(最大6秒)。
+// 参加者がクーポンを使ったことを主催者の端末へ知らせる(最良努力・間引きなし)。宛先は参加申込の通知と同じ。失敗しても例外を投げない。
+// 1枚につき1通: 呼び出し側は、使用が確定した(active → used に変わった)ときだけ呼ぶ。この遷移は1枚につき1回しか成功しない。
+export async function notifyAdminsOfCouponUse(nickname: string, coupon: { kind: "discount" | "free"; yen: number }, usedAt: number): Promise<void> {
+  try {
+    const targets = await liveAdminSubscriptions(Date.now()); // 宛先の有効期限は送る時点で判定する(usedAt は本文用)
+    if (targets.length === 0) return;
+    const outcomes = await sendToTokens(targets.map((s) => s.token), { ...couponUsePush(nickname, coupon, usedAt) });
+    for (const [i, s] of targets.entries()) if (shouldPrune(outcomes[i]?.code)) await deleteIfUnchanged(s.id, s);
+  } catch (e) {
+    console.error("admin coupon push failed", (e as { code?: string }).code ?? "unknown"); // 内容・トークンは記録しない
+  }
+}
+
+// 申込の応答を待たせすぎない(最大6秒)。クーポン使用の通知でも同じ。
 export const notifySignupWithin = (p: Promise<void>) => Promise.race([p.catch(() => {}), new Promise<void>((r) => setTimeout(r, 6000).unref?.())]);

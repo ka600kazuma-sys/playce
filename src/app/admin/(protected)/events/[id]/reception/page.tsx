@@ -125,7 +125,7 @@ export default async function Reception({ params, searchParams }: { params: Prom
               </div>
               {!money && <div className="rounded-xl bg-blue-50 p-2 text-sm">{entryLabel(r.source, r.guestLinked)} ・ {r.checkedIn ? "受付済み" : "未受付"}</div>}
               {money && <div className="rounded-xl bg-blue-50 p-2 text-sm">
-                {r.tapped ? "タグ受付 ・ " : ""}{entryLabel(r.source, r.guestLinked)} ・ {r.checkedIn ? `受付済み${ss[r.id]?.checkedInAt ? `(${jt(ss[r.id].checkedInAt as number)})` : ""}` : "未受付"} ・ {bal <= 0 && amountDue(r) > 0 ? "支払い確認済み" : amountDue(r) === 0 ? "参加費0円" : "未払い"} ・ スタンプ{ss[r.id]?.state === "awarded" ? "付与済み(受付・支払いを取り消しても、ポイントは自動では戻りません。必要なら「会員のスタンプ操作」で取り消してください)" : ss[r.id]?.state === "waiting" ? "未付与(受付+支払い確認、またはタグ受付で付きます。参加費0円・カードOFFは付きません)" : r.memberId ? "対象外" : "対象外(会員未連携)"}
+                {r.tapped ? "タグ受付 ・ " : ""}{entryLabel(r.source, r.guestLinked)} ・ {r.checkedIn ? `受付済み${ss[r.id]?.checkedInAt ? `(${jt(ss[r.id].checkedInAt as number)})` : ""}` : "未受付"} ・ {bal <= 0 && amountDue(r) > 0 ? "支払い確認済み" : amountDue(r) === 0 ? "参加費0円" : "未払い"} ・ スタンプ{ss[r.id]?.state === "awarded" ? "付与済み(入金を取り消すと、支払い確認で付いたスタンプは戻ります。タグ受付・手動で付いた分と、受付の取り消しでは戻りません)" : ss[r.id]?.state === "waiting" ? "未付与(受付+支払い確認、またはタグ受付で付きます。参加費0円・カードOFFは付きません)" : r.memberId ? "対象外" : "対象外(会員未連携)"}
                 {ss[r.id]?.couponYen != null && <span> ・ クーポン {yen(ss[r.id].couponYen as number)} 引き 適用済み</span>}
                 {(ss[r.id]?.coupons.length ?? 0) > 0 && (
                   <form action={useCouponAction.bind(null, id, r.id)} className="mt-1 flex flex-wrap gap-1">

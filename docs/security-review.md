@@ -201,3 +201,14 @@
 - 結果: 2026-12-15 公開の8件は 16.5.2 が修正版。一覧の古い4件(GHSA-39w2-rjm5-chcv、4jqv-mc3x-m676、mcj8-r9mp-w47p、f87g-xv8r-7p7x)は、修正版の記載が仮の値で、影響の有無は未確認。一覧は先頭ページのみ、末尾は要約での確認。React・Firebase の勧告は今回未確認。
 - 依存: 変更なし。npm audit(本番依存)は High 以上なし。osv-scanner は Medium 3・Low 1(fast-xml-parser、minimatch)で、未修正(今回の変更以前から)。
 - 認証への影響: 開発サーバー+PLAYCE_OPS_PREVIEW=1 のときだけ、ログインなし・メモリ上のDB(src/lib/preview/mode.ts)。本番ビルドで、フラグを立てても /admin はログインへ転送、/api/preview/role は 404 を確認。
+
+## 2026-12-23 改善①〜⑤(feature/app-improve-1223・未公開・未commit)
+
+- 確認日: 2026-12-23 / 参照元: https://api.github.com/repos/vercel/next.js/security-advisories (先頭10件) / 対象: next 16.5.2
+- 結果: 2026-12-15公開の勧告の修正版は 16.5.2。React・Firebase の勧告は今回未確認。
+- 依存: 追加なし。npm audit(本番)は moderate 1件(fast-xml-parser)。osv-scanner は Medium 3・Low 1(fast-xml-parser、minimatch(開発用))。High/Critical なし。未修正(今回の変更以前から)。
+- 秘密情報: gitleaks を src・tests・.github に実行し、検出なし。
+- 追加した入口: `POST /api/internal/reminders`(Bearer AUTO_JOB_SECRET。未設定・32文字未満は常に401=既定で無効)。
+- 通知: 本文は開催の日時・競技・会場だけ(氏名・金額は入れない)。通知をONにした申込者の端末にだけ送る。
+- CI: 追加した ci.yml は読み取り権限のみで、秘密情報を使わない。
+- 未確認: 実Firestore、実通知、実機、GitHub Actions の実行。

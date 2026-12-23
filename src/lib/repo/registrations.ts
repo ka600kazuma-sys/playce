@@ -2,10 +2,12 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { db } from "@/lib/firebase/admin";
 import { notifyAdminsOfSignup, notifySignupWithin } from "@/lib/repo/adminPush";
+import { notifyPromoted, pushWithin } from "@/lib/repo/eventPush";
+import type { ChangeNotice } from "@/lib/domain/eventNotice";
 import { eventSchema, type EventInput } from "@/lib/domain/events";
 import { keepCompanionVisits, type CompanionVisit, type HeardFrom } from "@/lib/domain/attribution";
 import {
-  MAX_PARTY, decideInitialStatus, hashSecret, isTokenShape, newToken, rebalance,
+  MAX_PARTY, decideInitialStatus, hashSecret, isTokenShape, newToken, rebalance, rebalanceFor,
   type RegPatch, type RegRow, type RegStatus,
 } from "@/lib/domain/registration";
 
@@ -22,7 +24,9 @@ export type MyRegistration = {
   offerExpiresAt: number | null;
   reconfirm: boolean; // 日程変更後の参加継続の意思確認待ち
   received: boolean;  // タグかざし受付が済んでいる(本人の操作では取り消せない)
-  event: { id: string; title: string; startAt: string };
+  createdAt: number;
+  couponYen: number | null; baseFeeYen: number | null; // クーポンを適用した申込の、割引額と割引前の参加費
+  event: { id: string; title: string; startAt: string; status?: string; notice?: ChangeNotice | null };
 };
 
 const regs = (eventId: string) => db().collection("events").doc(eventId).collection("registrations");
@@ -30,6 +34,11 @@ const validId = (id: string) => /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 type Doc = { status: RegStatus; partySize: number; createdAt: number; offerExpiresAt: number | null; browserHash?: string; reconfirm?: boolean; memberId?: string };
 const receivedOf = (d: unknown) => { const x = d as { checkedIn?: boolean; tagCheckedAt?: number }; return x.checkedIn === true && !!x.tagCheckedAt; };
+const extraOf = (d: unknown) => {
+  const x = d as { createdAt?: number; couponYen?: number; baseFeeYen?: number };
+  return { createdAt: x.createdAt ?? 0, couponYen: Number.isInteger(x.couponYen) ? x.couponYen! : null, baseFeeYen: Number.isInteger(x.baseFeeYen) ? x.baseFeeYen! : null };
+};
+const eventView = (id: string, raw: unknown, ev: EventInput) => ({ id, title: ev.title, startAt: ev.startAt, status: ev.status, notice: (raw as { changeNotice?: ChangeNotice } | undefined)?.changeNotice ?? null });
 const toRow = (id: string, d: Doc): RegRow => ({ id, status: d.status, partySize: d.partySize, createdAt: d.createdAt, offerExpiresAt: d.offerExpiresAt ?? null });
 
 async function loadEvent(tx: FirebaseFirestore.Transaction, eventId: string): Promise<EventInput | null> {
@@ -39,8 +48,8 @@ async function loadEvent(tx: FirebaseFirestore.Transaction, eventId: string): Pr
   return parsed.success ? parsed.data : null;
 }
 
-function applyPatches(tx: FirebaseFirestore.Transaction, eventId: string, patches: Map<string, RegPatch>) {
-  for (const [id, p] of patches) tx.update(regs(eventId).doc(id), { ...p, updatedAt: Date.now() });
+function applyPatches(tx: FirebaseFirestore.Transaction, eventId: string, patches: Map<string, RegPatch>, promoted: string[]) {
+  for (const [id, p] of patches) { tx.update(regs(eventId).doc(id), { ...p, updatedAt: Date.now() }); if (p.status === "offered") promoted.push(id); }
 }
 
 // 申込。人数カウントと繰上げはトランザクションで行い、同時申込でも定員を超えない。
@@ -55,8 +64,10 @@ export async function createRegistration(
   const browserHash = hashSecret(browserId);
   const now = new Date();
   let created: { event: EventInput; partySize: number; waitlisted: boolean } | null = null;
+  const promoted: string[] = [];
   const res = await db().runTransaction(async (tx): Promise<ApplyResult> => {
     created = null; // トランザクションの再試行に備える
+    promoted.length = 0;
     const event = await loadEvent(tx, eventId);
     if (!event || event.status === "draft" || event.status === "hidden") return { ok: false, code: "not_found" };
     if (event.status !== "published" || new Date(event.startAt) <= now) return { ok: false, code: "closed" };
@@ -72,7 +83,7 @@ export async function createRegistration(
     const after = rows.map((r) => ({ ...r, ...(patches.get(r.id) ?? {}) })) as RegRow[];
     const partySize = 1 + input.members.length;
     const status = decideInitialStatus(event.capacity, after, partySize);
-    applyPatches(tx, eventId, patches);
+    applyPatches(tx, eventId, patches, promoted);
     tx.create(regs(eventId).doc(hash), {
       nickname: input.nickname, members: input.members, partySize, status,
       feeYen: event.feeYen, // 申込時の料金を維持する
@@ -86,6 +97,7 @@ export async function createRegistration(
   });
   const c = created as { event: EventInput; partySize: number; waitlisted: boolean } | null;
   if (res.ok && c) await notifySignupWithin(notifyAdminsOfSignup({ id: eventId, startAt: c.event.startAt, sport: c.event.sport }, input.nickname, c.partySize, c.waitlisted)); // 保存は確定済み。通知の失敗は申込に影響しない
+  if (res.ok) await pushWithin(notifyPromoted(eventId, promoted));
   return res;
 }
 
@@ -96,8 +108,9 @@ export async function getMyRegistration(eventId: string, token: string): Promise
   if (!reg.exists || !parsed.success) return null;
   const d = reg.data() as Doc & { nickname: string; members: string[]; feeYen: number };
   return {
+    ...extraOf(d),
     status: d.status, nickname: d.nickname, members: d.members, partySize: d.partySize, feeYen: d.feeYen,
-    offerExpiresAt: d.offerExpiresAt ?? null, reconfirm: d.reconfirm === true, received: receivedOf(d), event: { id: eventId, title: parsed.data.title, startAt: parsed.data.startAt },
+    offerExpiresAt: d.offerExpiresAt ?? null, reconfirm: d.reconfirm === true, received: receivedOf(d), event: eventView(eventId, ev.data(), parsed.data),
   };
 }
 
@@ -119,7 +132,9 @@ export async function changeRegistrationById(
   if (!validId(eventId) || !validId(regId)) return "not_found";
   const ref = regs(eventId).doc(regId);
   const now = new Date();
-  return db().runTransaction(async (tx): Promise<ChangeResult> => {
+  const promoted: string[] = [];
+  const res = await db().runTransaction(async (tx): Promise<ChangeResult> => {
+    promoted.length = 0;
     const event = await loadEvent(tx, eventId);
     const mine = await tx.get(ref);
     if (!event || !mine.exists) return "not_found";
@@ -127,6 +142,7 @@ export async function changeRegistrationById(
     const cur = mine.data() as Doc;
     if (ownerMemberId !== undefined && cur.memberId !== ownerMemberId) return "not_found"; // 他人の申込は、存在しないものとして扱う
     if (cur.status === "cancelled" || cur.status === "expired") return "invalid_state";
+    if (event.status === "cancelled" && change !== "cancel") return "closed"; // 中止の開催は、取り消し以外できない
     // タグかざし受付(開始の2時間前から)のあとは、本人の操作では取り消せない(参加の記録と、付いたスタンプが食い違わないように)。取り消しは主催者が行う。
     if ((change === "cancel" || change === "decline") && receivedOf(cur)) return "invalid_state";
     if (change === "keep") { // 日程変更後に「参加を継続する」と回答
@@ -139,7 +155,7 @@ export async function changeRegistrationById(
       if (cur.status !== "offered") return "invalid_state";
       if (cur.offerExpiresAt !== null && cur.offerExpiresAt <= now.getTime()) {
         tx.update(ref, { status: "expired", offerExpiresAt: null, updatedAt: Date.now() });
-        applyPatches(tx, eventId, rebalance(event.capacity, rows.map((r) => r.id === ref.id ? { ...r, status: "expired" as const } : r), new Date(event.startAt), now));
+        applyPatches(tx, eventId, rebalanceFor(event.status, event.capacity, rows.map((r) => r.id === ref.id ? { ...r, status: "expired" as const } : r), new Date(event.startAt), now), promoted);
         return "expired";
       }
     }
@@ -159,17 +175,19 @@ export async function changeRegistrationById(
     tx.update(ref, { status: next, offerExpiresAt: null, updatedAt: Date.now(), ...(next === "cancelled" ? { cancelledAt: FieldValue.serverTimestamp() } : {}) });
     if (next === "cancelled") {
       const after = rows.map((r) => (r.id === ref.id ? { ...r, status: next } : r));
-      applyPatches(tx, eventId, rebalance(event.capacity, after, new Date(event.startAt), now));
+      applyPatches(tx, eventId, rebalanceFor(event.status, event.capacity, after, new Date(event.startAt), now), promoted);
     }
     return "ok";
   });
+  await pushWithin(notifyPromoted(eventId, promoted));
+  return res;
 }
 
 // ---- メンバーの申込 ----
 export type MemberRegistration = MyRegistration & { regId: string; attended: boolean }; // attended: 当日受付で出席確認された
-const toMy = (eventId: string, id: string, d: Doc & { nickname: string; members: string[]; feeYen: number }, ev: { title: string; startAt: string }): MemberRegistration => ({
-  regId: id, attended: (d as { checkedIn?: boolean }).checkedIn === true, status: d.status, nickname: d.nickname, members: d.members ?? [], partySize: d.partySize, feeYen: d.feeYen,
-  offerExpiresAt: d.offerExpiresAt ?? null, reconfirm: d.reconfirm === true, received: receivedOf(d), event: { id: eventId, title: ev.title, startAt: ev.startAt },
+const toMy = (eventId: string, id: string, d: Doc & { nickname: string; members: string[]; feeYen: number }, raw: unknown, ev: EventInput): MemberRegistration => ({
+  ...extraOf(d), regId: id, attended: (d as { checkedIn?: boolean }).checkedIn === true, status: d.status, nickname: d.nickname, members: d.members ?? [], partySize: d.partySize, feeYen: d.feeYen,
+  offerExpiresAt: d.offerExpiresAt ?? null, reconfirm: d.reconfirm === true, received: receivedOf(d), event: eventView(eventId, raw, ev),
 });
 
 // このイベントでの、メンバー本人の申込(取消・期限切れ以外を優先し、なければ直近の取消)。
@@ -181,7 +199,7 @@ export async function getMemberRegistration(eventId: string, memberId: string): 
   const rows = snap.docs.map((d) => ({ id: d.id, d: d.data() as Doc & { nickname: string; members: string[]; feeYen: number } }));
   const live = rows.filter((r) => r.d.status !== "cancelled" && r.d.status !== "expired");
   const pick = (live.length ? live : rows).sort((a, b) => b.d.createdAt - a.d.createdAt)[0];
-  return toMy(eventId, pick.id, pick.d, parsed.data);
+  return toMy(eventId, pick.id, pick.d, ev.data(), parsed.data);
 }
 
 // メンバー本人の申込の一覧(渡されたイベントのうち、申込があるもの)。
@@ -199,7 +217,9 @@ export async function adminCancelRegistration(eventId: string, regId: string, by
   if (!validId(eventId) || !validId(regId)) return "not_found";
   const ref = regs(eventId).doc(regId);
   const now = new Date();
-  return db().runTransaction(async (tx): Promise<AdminOpResult> => {
+  const promoted: string[] = [];
+  const res = await db().runTransaction(async (tx): Promise<AdminOpResult> => {
+    promoted.length = 0;
     const event = await loadEvent(tx, eventId);
     const mine = await tx.get(ref);
     if (!event || !mine.exists) return "not_found";
@@ -209,10 +229,12 @@ export async function adminCancelRegistration(eventId: string, regId: string, by
     const snap = await tx.get(regs(eventId));
     const rows = snap.docs.map((d) => toRow(d.id, d.data() as Doc));
     tx.update(ref, { status: "cancelled", offerExpiresAt: null, updatedAt: Date.now(), cancelledBy: "admin", cancelledAt: FieldValue.serverTimestamp() });
-    if (new Date(event.startAt) > now) applyPatches(tx, eventId, rebalance(event.capacity, rows.map((r) => (r.id === ref.id ? { ...r, status: "cancelled" as const } : r)), new Date(event.startAt), now));
+    if (new Date(event.startAt) > now) applyPatches(tx, eventId, rebalanceFor(event.status, event.capacity, rows.map((r) => (r.id === ref.id ? { ...r, status: "cancelled" as const } : r)), new Date(event.startAt), now), promoted);
     tx.set(db().collection("events").doc(eventId).collection("audit").doc(), { at: Date.now(), by, action: "admin_cancel", regId });
     return "ok";
   });
+  await pushWithin(notifyPromoted(eventId, promoted));
+  return res;
 }
 
 // 参加者の追加。主催者の判断で、定員に関係なく「参加確定」として登録する(メンバーは1イベント1申込まで)。

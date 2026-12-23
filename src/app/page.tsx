@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { listPublicEvents } from "@/lib/repo/events";
 import { listParticipantsWithRoster, listPublicParticipants } from "@/lib/repo/participants";
 import type { PublicParticipants, Roster } from "@/lib/domain/participants";
@@ -66,7 +67,8 @@ async function HomeContent({ searchParams }: { searchParams: Promise<{ view?: st
   return (
     <main>
       {error && <p role="alert" className="mt-3 rounded-2xl border border-line p-3 text-sm">イベント情報を読み込めませんでした。時間をおいて再度お試しください。</p>}
-      <CalendarView key={`${ym}-${view ?? "month"}`} year={year} month={month} events={inMonth} todayKey={todayKey} nowIso={now.toISOString()} view={view === "list" ? "list" : "month"} participants={participants} venueLinks={links} applied={applied} rosters={rosters} isAdmin={!!admin} />
+      {!member && <p className="pt-3 text-right text-sm"><Link href="/guide" className="font-semibold text-blue underline">はじめての方へ</Link></p>}
+      <CalendarView key={`${ym}-${view ?? "month"}`} year={year} month={month} events={inMonth} todayKey={todayKey} nowIso={now.toISOString()} view={view === "list" ? "list" : "month"} participants={participants} venueLinks={links} applied={applied} rosters={rosters} isAdmin={!!admin} loggedIn={!!member} />
     </main>
   );
 }

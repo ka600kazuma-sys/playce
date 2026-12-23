@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getPublicEvent } from "@/lib/repo/events";
 import { applyAction } from "../actions";
 import { MemberFields } from "../MemberFields";
 import { HeardFromField } from "@/components/HeardFromField";
 import { ApplySubmitButton } from "@/components/ApplyButton";
 import { newFormToken } from "@/lib/repo/formtoken";
-import { requireMember } from "@/lib/auth/member";
+import { getMember } from "@/lib/auth/member";
 import { getMemberRegistration } from "@/lib/repo/registrations";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,8 @@ export default async function ApplyPage({ params, searchParams }: {
 }) {
   const { id } = await params;
   const { err } = await searchParams;
-  const member = await requireMember(`/events/${id}/apply`); // 未ログインなら、ログイン画面へ(ログイン後に、この画面へ戻る)
+  const member = await getMember();
+  if (!member) redirect(`/g/${encodeURIComponent(id)}`); // 未ログインは、アカウントなしの申込へ直行(会員で申し込む場合は、そこからログインできる)
   let e;
   try { e = await getPublicEvent(id); } catch { return <main className="mx-auto max-w-2xl p-4">読み込めませんでした。時間をおいて再度お試しください。</main>; }
   if (!e) notFound();

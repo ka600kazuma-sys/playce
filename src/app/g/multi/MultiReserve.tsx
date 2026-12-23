@@ -2,7 +2,7 @@
 import { useRef, useState } from "react";
 import { HeardFromField } from "@/components/HeardFromField";
 import { ApplyButton, SuccessCheck } from "@/components/ApplyButton";
-import { buildReserveBody, failText, summarize, type MultiOutcome } from "@/lib/domain/guestMulti";
+import { MULTI_MAX, buildReserveBody, failText, summarize, type MultiOutcome } from "@/lib/domain/guestMulti";
 
 export type MultiItem = { id: string; title: string; sport: string; when: string; venue: string; fee: string; startAt: string; unavailable: string };
 const MAX_COMPANIONS = 9; // 既存のゲスト申込と同じ(代表者を含めて最大10人)
@@ -71,17 +71,19 @@ export function MultiReserve({ items }: { items: MultiItem[] }) {
         <p className="mt-1 text-xs text-gray-600">メールアドレス・電話番号・パスワード・アプリは不要です。代表者と同行者のニックネームは、各イベントの参加者一覧に「Web」の表示つきで載ります。本名は使わないでください。{nameLocked && "(予約できた分があるため、ニックネームは変更できません)"}</p>
       </div>
 
+      <p className="text-xs text-gray-600">一度に選べるのは{MULTI_MAX}件までです。</p>
       <ul className="space-y-2" aria-label="イベント一覧">
         {items.map((it) => {
           const r = results[it.id];
           const done = r?.ok === true;
           const off = !!it.unavailable;
+          const atMax = !checked[it.id] && items.filter((i) => checked[i.id] && !isDone(i.id)).length >= MULTI_MAX; // 予約できた分は数えない
           const on = !!checked[it.id] && !off;
           const rows = comp[it.id] ?? [];
           return (
             <li key={it.id} className={`rounded border ${on ? "border-navy bg-tint" : ""} ${off ? "opacity-60" : ""}`} data-testid={`multi-item-${it.id}`}>
               <label className="flex min-h-14 cursor-pointer items-start gap-3 p-3">
-                <input type="checkbox" className="mt-1 h-6 w-6 shrink-0" checked={on || done} disabled={off || done || sending} onChange={(e) => setChecked({ ...checked, [it.id]: e.target.checked })} aria-label={`${it.when} ${it.title}`} />
+                <input type="checkbox" className="mt-1 h-6 w-6 shrink-0" checked={on || done} disabled={off || done || sending || atMax} onChange={(e) => setChecked({ ...checked, [it.id]: e.target.checked })} aria-label={`${it.when} ${it.title}`} />
                 <span className="min-w-0 flex-1 text-sm">
                   <span className="block font-semibold">{it.title}{off && <span className="ml-2 rounded border px-1 text-xs font-normal">{it.unavailable}</span>}</span>
                   <span className="block">{it.when}</span>

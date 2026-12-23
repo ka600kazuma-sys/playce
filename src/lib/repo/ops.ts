@@ -8,7 +8,7 @@ import { ymd } from "@/lib/format";
 import { getAccounting, listExpenses } from "@/lib/repo/accounting";
 import { listRegs } from "@/lib/repo/reception";
 import { adminCancelRegistration } from "@/lib/repo/registrations";
-import { cardRef, settleVisitStamp } from "@/lib/repo/stamps";
+import { cardRef, prepareStampRevoke, settleVisitStamp } from "@/lib/repo/stamps";
 import { isStampSport } from "@/lib/domain/stamps";
 import { cardEnabledOf, cardStateOf } from "@/lib/domain/stampcard2";
 import { adminAdjustPoints } from "@/lib/repo/stampadmin";
@@ -139,6 +139,9 @@ export async function updatePerson(eventId: string, regId: string, key: string, 
     // 開催の時間内に支払いを受け取った会員は、受付済みにする(受付チェックがないと、スタンプの自動付与が動かないため)。
     // 入金が増えたときだけ(現金⇔PayPayの訂正では、来場とみなさない)。未払いに戻しても受付は取り消さない(受付画面で取り消せる)。
     const arrived = add > voided && !!r.memberId && snap.data()!.checkedIn !== true && evSnap.exists && payMeansArrived(evSnap.data() as { startAt: unknown; endAt: unknown }, now);
+    // 入金が減った(未払いに戻した)ときは、支払い確認で付けたスタンプも戻す。現金⇔PayPayの訂正は、入金額が変わらないので対象外。
+    const revoke = voided > add ? await prepareStampRevoke(tx, eventId, r.id, { ...snap.data()!, ops, paidYen }, by, now) : null;
+    revoke?.();
     for (const p of toVoid) tx.update(ev(eventId).collection("payments").doc(p.id), { voided: true, voidReason: "運営画面で支払い状況を変更", voidedAt: now, voidedBy: by });
     if (add > 0) tx.create(ev(eventId).collection("payments").doc(), { at: now, by, amountYen: add, allocations: [{ regId: r.id, amountYen: add, person: key }], method: choice, voided: false });
     tx.update(regRef, { ops, paidYen, updatedAt: now, ...(arrived ? { checkedIn: true, checkedInAt: now, checkInVia: "ops" } : {}), ...(nameChange ? { nickname: patch.name, appliedName: patch.name } : {}) });
