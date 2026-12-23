@@ -101,3 +101,43 @@ test("通知が失敗(送信エラー・宛先の読み取りエラー)しても
     assert.equal(store.get("coupons/c1").status, "used");
   } finally { console.error = log; }
 });
+
+// 許可メンバー(role=staff)の端末を、代用DBに作る。
+async function addStaffDevice() {
+  const now = Date.now(), memberToken = tok("mtok"), grantedAt = now - 1000;
+  store.set("members/m2", { nickname: "ふくしゅさい" });
+  store.set("adminMembers/m2", { name: "ふくしゅさい", grantedAt, grantedBy: "x" });
+  store.set(`memberSessions/${hashSecret(memberToken)}`, { memberId: "m2", createdAt: now - 5000, expiresAt: now + DAY });
+  const { token } = await S.createMemberAdminSession("m2", memberToken, grantedAt);
+  await P.saveAdminSubscription(token, tok("staff"));
+}
+
+test("クーポン通知: 許可メンバーの端末には送らず、主催者本人(共有パスワード)の端末には送る。許可メンバーの登録は消さない", async () => {
+  await reset();
+  await addStaffDevice();
+  assert.equal((await consumeCouponAction("c1")).result, "ok");
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].tokens, [tok("admin")]);
+  assert.ok(store.has(`adminPushSubscriptions/${hashSecret(tok("staff"))}`));
+});
+
+test("クーポン通知: 個人アカウントの主催者(owner)の端末にも送る", async () => {
+  await reset();
+  const pw = "acct-hash";
+  store.set("adminAccounts/a1", { name: "あ", active: true, passwordHash: pw });
+  const { token } = await S.createSession(fingerprint(pw), "a1");
+  await P.saveAdminSubscription(token, tok("acct"));
+  await consumeCouponAction("c1");
+  assert.deepEqual(calls[0].tokens.sort(), [tok("acct"), tok("admin")].sort());
+});
+
+test("他の通知(申込・メッセージ)の宛先は従来通り: 許可メンバーにも届く", async () => {
+  await reset();
+  await addStaffDevice();
+  const ev = { id: "e1", startAt: "2026-12-25T10:00:00Z", sport: "badminton" };
+  await P.notifyAdminsOfSignup(ev, "たろう", 1, false);
+  assert.deepEqual(calls[0].tokens.sort(), [tok("admin"), tok("staff")].sort());
+  calls.length = 0;
+  await P.notifyAdminsOfMessage("t1");
+  assert.deepEqual(calls[0].tokens.sort(), [tok("admin"), tok("staff")].sort());
+});

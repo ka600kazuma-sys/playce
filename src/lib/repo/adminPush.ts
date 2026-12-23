@@ -42,16 +42,17 @@ async function deleteIfUnchanged(id: string, read: AdminSub): Promise<void> {
 }
 
 // ログインが有効な端末だけを返し、無効になった登録は片付ける。
-async function liveAdminSubscriptions(now: number) {
+// ownerOnly: 全ての操作ができる主催者(role=owner。個人アカウント・共有パスワード)の端末だけ。許可メンバー(staff)は除く。
+async function liveAdminSubscriptions(now: number, ownerOnly = false) {
   const live: (AdminSub & { id: string })[] = [];
   for (const d of (await subs().get()).docs) {
     const s = d.data() as AdminSub;
     const ses = await db().collection("adminSessions").doc(s.sessionId).get();
     const data = ses.data() as SessionData | undefined;
     // 確かめられないとき(読み取りの失敗・共有パスワード未設定)は、送らず、登録も消さない(一時的な障害で宛先を失わない)。
-    const state = await (async () => ((await sessionOwner(data, now)) ? "live" : data && (await unverifiable(data)) ? "unknown" : "dead"))().catch(() => "unknown");
+    const state = await (async () => { const o = await sessionOwner(data, now); return o ? (ownerOnly && o.role !== "owner" ? "skip" : "live") : data && (await unverifiable(data)) ? "unknown" : "dead"; })().catch(() => "unknown");
     if (state === "live") live.push({ id: d.id, ...s });
-    else if (state === "dead") await deleteIfUnchanged(d.id, s);
+    else if (state === "dead") await deleteIfUnchanged(d.id, s); // skip(許可メンバー)は登録を残す
   }
   return live.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, Math.min(PUSH_MAX_DEVICES, PUSH_BATCH));
 }
@@ -103,11 +104,11 @@ export async function notifyAdminsOfSignup(ev: { id: string; startAt: string; sp
   }
 }
 
-// 参加者がクーポンを使ったことを主催者の端末へ知らせる(最良努力・間引きなし)。宛先は参加申込の通知と同じ。失敗しても例外を投げない。
+// 参加者がクーポンを使ったことを主催者の端末へ知らせる(最良努力・間引きなし)。宛先は主催者本人(role=owner)の端末だけ。許可メンバー(金額を見せない決め)には送らない。失敗しても例外を投げない。
 // 1枚につき1通: 呼び出し側は、使用が確定した(active → used に変わった)ときだけ呼ぶ。この遷移は1枚につき1回しか成功しない。
 export async function notifyAdminsOfCouponUse(nickname: string, coupon: { kind: "discount" | "free"; yen: number }, usedAt: number): Promise<void> {
   try {
-    const targets = await liveAdminSubscriptions(Date.now()); // 宛先の有効期限は送る時点で判定する(usedAt は本文用)
+    const targets = await liveAdminSubscriptions(Date.now(), true); // 宛先の有効期限は送る時点で判定する(usedAt は本文用)
     if (targets.length === 0) return;
     const outcomes = await sendToTokens(targets.map((s) => s.token), { ...couponUsePush(nickname, coupon, usedAt) });
     for (const [i, s] of targets.entries()) if (shouldPrune(outcomes[i]?.code)) await deleteIfUnchanged(s.id, s);
