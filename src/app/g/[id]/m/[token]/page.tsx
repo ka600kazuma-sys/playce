@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getGuestReservation } from "@/lib/repo/guest";
 import { allow, requestIp } from "@/lib/repo/ratelimit";
 import { guestStatusLabel } from "@/lib/domain/guest";
+import { eventAlert, statusLabel } from "@/lib/domain/eventNotice";
 import { dateText, timeText } from "@/lib/format";
 import { GuestCancel } from "./GuestCancel";
 
@@ -16,10 +17,12 @@ export default async function GuestManagePage({ params }: { params: Promise<{ id
   try { r = await getGuestReservation(id, token); } catch { return <main className="mx-auto max-w-xl p-4">読み込めませんでした。時間をおいて再度お試しください。</main>; }
   if (!r) notFound();
   const cancelled = r.status === "cancelled" || r.status === "expired";
+  const alert = cancelled ? null : eventAlert(r.event.status, r.event.notice, r.createdAt);
   return (
     <main className="mx-auto max-w-xl space-y-4 p-4">
       <h1 className="text-xl font-bold">予約の確認</h1>
-      <p className="inline-block rounded border px-3 py-1 text-sm font-semibold" data-testid="guest-state">{guestStatusLabel(r.status)}</p>
+      <p className="inline-block rounded border px-3 py-1 text-sm font-semibold" data-testid="guest-state">{!cancelled && (r.event.status === "cancelled" || r.event.status === "postponed") ? statusLabel(r.status, r.event.status) : guestStatusLabel(r.status)}</p>
+      {alert && <p role="alert" data-testid="event-alert" className="rounded border border-red-400 p-3 text-sm font-semibold">{alert}</p>}
       {cancelled && <p role="alert" className="rounded border p-3 font-semibold">この予約はキャンセル済みです。参加枠は解放されています。</p>}
       <dl className="space-y-1 rounded border p-3 text-sm">
         <div><dt className="inline font-semibold">イベント: </dt><dd className="inline">{r.event.title}</dd></div>
@@ -32,7 +35,7 @@ export default async function GuestManagePage({ params }: { params: Promise<{ id
         <div><dt className="inline font-semibold">予約番号: </dt><dd className="inline text-lg font-bold">{r.reservationNo}</dd></div>
       </dl>
       {r.canCancel && <GuestCancel eventId={id} token={token} />}
-      {!cancelled && !r.canCancel && <p className="text-sm">{r.received ? "受付が済んでいるため" : "開催が始まっているため"}、ここからはキャンセルできません。</p>}
+      {!cancelled && !r.canCancel && r.event.status !== "cancelled" && <p className="text-sm">{r.received ? "受付が済んでいるため" : "開催が始まっているため"}、ここからはキャンセルできません。</p>}
       <p className="text-xs text-gray-600">このリンクは他の人に共有しないでください。リンクをなくした場合は、運営にお問い合わせください(本人確認ができない場合、ニックネームだけでは予約の開示・変更はできません)。</p>
     </main>
   );

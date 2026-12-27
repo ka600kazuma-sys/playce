@@ -3,6 +3,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { MEMBER_COOKIE } from "@/lib/auth/member";
 import { getSessionOwner } from "@/lib/repo/adminSessions";
+import { opsPreview, PREVIEW_ROLE_COOKIE } from "@/lib/preview/mode";
+
+// プレビュー(開発サーバー+フラグ、ダミーデータのみ)では、ログインなしで画面を確認できる。
+const previewAdmin = (role?: string): NonNullable<Awaited<ReturnType<typeof getSessionOwner>>> =>
+  role === "staff" ? { name: "プレビュー担当者", role: "staff", id: null } : { name: "プレビュー主催者", role: "owner", id: null };
 
 export const SESSION_COOKIE = "playce_admin";
 export { SESSION_MS as SESSION_MAX_AGE_MS } from "@/lib/repo/adminSessions";
@@ -16,6 +21,7 @@ export async function adminSessionToken(): Promise<string | null> {
 // name は操作の記録に残す呼び名。id は個人アカウントのID(共有パスワードのログインは null)。
 export async function getAdmin() {
   const jar = await cookies();
+  if (opsPreview()) return previewAdmin(jar.get(PREVIEW_ROLE_COOKIE)?.value);
   const value = jar.get(SESSION_COOKIE)?.value;
   if (!value) return null;
   try {

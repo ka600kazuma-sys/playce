@@ -78,6 +78,17 @@ export function couponUsable(c: { status?: unknown; issuedAt?: unknown; expiresA
   return "ok";
 }
 
+// ---- クーポン使用時の参加費(共通の計算と表示)。baseFeeYen は割引前の1人分の参加費。0円未満にはならない。 ----
+export type CouponAmount = { kind: "discount" | "free"; yen?: number };
+export function applyCoupon(baseFeeYen: number, coupon: CouponAmount): { baseFeeYen: number; discountYen: number; feeYen: number } {
+  const base = Number.isFinite(baseFeeYen) ? Math.max(0, Math.floor(baseFeeYen)) : 0;
+  const off = Number.isFinite(coupon.yen) ? Math.max(0, Math.floor(coupon.yen as number)) : 0;
+  const discountYen = coupon.kind === "free" ? base : Math.min(base, off);
+  return { baseFeeYen: base, discountYen, feeYen: base - discountYen };
+}
+export const couponFeeText = (baseFeeYen: number, discountYen: number) =>
+  `参加費 ${baseFeeYen.toLocaleString()}円 − クーポン ${discountYen.toLocaleString()}円 = ${Math.max(0, baseFeeYen - discountYen).toLocaleString()}円`;
+
 const isReward = (r: unknown): r is Reward => {
   if (typeof r !== "object" || r === null) return false;
   const o = r as Record<string, unknown>;

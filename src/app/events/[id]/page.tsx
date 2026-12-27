@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getPublicEvent } from "@/lib/repo/events";
 import { listPublicParticipants } from "@/lib/repo/participants";
 import { ParticipantList } from "@/components/ParticipantList";
+import { ApplyEntry } from "@/components/ApplyEntry";
 import { SPORT_LABEL } from "@/lib/domain/events";
 import { dateText, timeText } from "@/lib/format";
 import { getMember } from "@/lib/auth/member";
@@ -46,7 +47,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
       {e.status === "published" && new Date(e.startAt) > new Date() && (
         applied
           ? <span aria-disabled="true" className="block cursor-not-allowed rounded bg-gray-400 p-3 text-center font-semibold text-gray-100">{myReg!.status === "confirmed" ? "申込済みです" : "キャンセル待ちで申込済みです"}</span>
-          : <Link href={`/events/${e.id}/apply`} className="block rounded bg-black p-3 text-center font-semibold text-white">参加申込をする</Link>
+          : <ApplyEntry eventId={e.id} loggedIn={!!member} />
       )}
       {myNumber && (
         <p className="rounded-2xl border border-line p-3 text-sm" data-testid="event-number">

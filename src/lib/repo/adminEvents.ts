@@ -3,6 +3,8 @@ import { db } from "@/lib/firebase/admin";
 import { deletionBlock, eventSchema, type DeletionInfo, type EventInput, type PublicEvent, PUBLIC_STATUSES } from "@/lib/domain/events";
 import { shouldNotifyNewEvent } from "@/lib/domain/push";
 import { notifyNewEvents } from "@/lib/repo/push";
+import { notifyEventChange } from "@/lib/repo/eventPush";
+import { changedFields, classifyChange, type ChangeNotice } from "@/lib/domain/eventNotice";
 import { RECONFIRM_STATUSES, needsReconfirm } from "@/lib/domain/registration";
 
 // 通知の送信は、保存の応答を待たせすぎない(最大6秒)。超えた分は、送信が続いても待たない(履歴で確認できる)。
@@ -70,7 +72,9 @@ export async function updateEvent(id: string, input: EventInput, by: string, { s
   if (!validId(id)) return "not_found";
   const ref = col().doc(id);
   let notify: { id: string; sport: string; venue: string; startAt: string } | null = null;
+  let change: ChangeNotice | null = null;
   const r = await db().runTransaction(async (tx) => {
+    change = null;
     notify = null; // トランザクションが再試行されても、判断は毎回やり直す
     const cur = await tx.get(ref);
     const p = cur.exists ? eventSchema.safeParse(cur.data()) : null;
@@ -95,12 +99,19 @@ export async function updateEvent(id: string, input: EventInput, by: string, { s
       if (shouldNotifyNewEvent({ prevStatus: p.data.status, nextStatus: input.status, pushNotifiedAt: prevNotified, everPublished, endAt: input.endAt, now })) notify = { id, sport: input.sport, venue: input.venue, startAt: input.startAt };
       stamp = now; // 通知する・しないにかかわらず、この判断は一度きり(同時の保存でも、先に確定した方だけが通知する)
     }
-    tx.set(ref, stamp ? { ...input, pushNotifiedAt: stamp } : input);
+    // 申込者に知らせる変更(中止・延期・再開・日時/会場)。番号は開催に残し、同じ変更では二度送らない(本人の画面の表示にも使う)。
+    const prevNotice = (cur.data() as { changeNotice?: ChangeNotice }).changeNotice;
+    const kind = classifyChange(p.data, input, Date.now());
+    if (kind) change = { seq: (prevNotice?.seq ?? 0) + 1, at: Date.now(), kind, fields: changedFields(p.data, input) };
+    const changeNotice = change ?? prevNotice;
+    tx.set(ref, { ...input, ...(stamp ? { pushNotifiedAt: stamp } : {}), ...(changeNotice ? { changeNotice } : {}) });
     for (const d of targets) tx.update(d.ref, { reconfirm: true, updatedAt: Date.now() });
     tx.set(ref.collection("history").doc(), { at: Date.now(), by, action: changes.status ? "status" : "update", changes, ...(reschedule ? { reconfirmRequested: targets.length } : {}) });
     return "ok" as const;
   });
   if (r === "ok" && notify) await notifyWithin(notifyNewEvents([notify], by)); // 保存はすでに確定済み。通知の失敗は保存に影響しない
+  const c = change as ChangeNotice | null;
+  if (r === "ok" && c) await notifyWithin(notifyEventChange({ id, sport: input.sport, venue: input.venue, startAt: input.startAt }, c.kind, c.fields, c.seq));
   return r;
 }
 

@@ -5,13 +5,11 @@ import { getMember } from "@/lib/auth/member";
 import { listPublicEvents } from "@/lib/repo/events";
 import { allow, requestIp } from "@/lib/repo/ratelimit";
 import { dateText, timeText } from "@/lib/format";
+import { statusLabel } from "@/lib/domain/eventNotice";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "自分の参加予定 | PLAYCE", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
-const LABEL: Record<string, string> = {
-  confirmed: "参加確定", waitlisted: "キャンセル待ち", offered: "繰上げ(参加の意思確認中)", cancelled: "キャンセル済み", expired: "回答期限切れ",
-};
 
 // このブラウザで申込したときに保存された管理トークン(httpOnly Cookie reg_<イベントID>)から一覧を作る。
 // 他のブラウザ・端末の申込は表示されない(ブラウザIDは本人確認ではない)。
@@ -43,7 +41,7 @@ export default async function MyRegistrationsPage() {
                 <Link href={`/events/${r.event.id}/mine`} className="grid gap-1 rounded-2xl border border-line p-3.5">
                   <strong className="font-serif text-lg">{r.event.title}</strong>
                   <span className="text-sm text-soft">{dateText(r.event.startAt)} {timeText(r.event.startAt)}〜</span>
-                  <span className="text-sm">{r.partySize}人・{LABEL[r.status]}</span>
+                  <span className="text-sm">{r.partySize}人・{statusLabel(r.status, r.event.status)}</span>
                 </Link>
               </li>))}</ul>
           )}
@@ -63,7 +61,7 @@ export default async function MyRegistrationsPage() {
                 <Link href={`/events/${id}/r/${token}`} className="grid gap-1 rounded-2xl border border-line p-3.5">
                   <strong className="font-serif text-lg">{r.event.title}</strong>
                   <span className="text-sm text-soft">{dateText(r.event.startAt)} {timeText(r.event.startAt)}〜</span>
-                  <span className="text-sm">{r.nickname}{r.members.length > 0 && `、${r.members.join("、")}`}({r.partySize}人)・{LABEL[r.status]}</span>
+                  <span className="text-sm">{r.nickname}{r.members.length > 0 && `、${r.members.join("、")}`}({r.partySize}人)・{statusLabel(r.status, r.event.status)}</span>
                 </Link>
               </li>
             ))}

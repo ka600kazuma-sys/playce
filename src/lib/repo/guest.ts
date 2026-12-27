@@ -2,8 +2,10 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { db } from "@/lib/firebase/admin";
 import { notifyAdminsOfSignup, notifySignupWithin } from "@/lib/repo/adminPush";
+import { notifyPromoted, pushWithin } from "@/lib/repo/eventPush";
+import type { ChangeNotice } from "@/lib/domain/eventNotice";
 import { eventSchema, type EventInput } from "@/lib/domain/events";
-import { rebalance, type RegRow, type RegStatus } from "@/lib/domain/registration";
+import { rebalance, rebalanceFor, type RegRow, type RegStatus } from "@/lib/domain/registration";
 import {
   GUEST_SOURCE, UNLINKED, deriveGuestToken, guestAvailability, guestIdemHash, guestRegId, isGuestTokenShape, planGuestReservation,
   type Availability, type GuestRow,
@@ -30,7 +32,9 @@ export async function reserveGuest(eventId: string, nickname: string, key: strin
   const idemHash = guestIdemHash(eventId, key);
   const now = new Date();
   let created: EventInput | null = null;
+  const promoted: string[] = [];
   const res = await db().runTransaction(async (tx): Promise<ReserveResult> => {
+    promoted.length = 0;
     created = null; // トランザクションの再試行に備える
     const evSnap = await tx.get(db().collection("events").doc(eventId));
     const parsed = evSnap.exists ? eventSchema.safeParse(evSnap.data()) : null;
@@ -43,7 +47,7 @@ export async function reserveGuest(eventId: string, nickname: string, key: strin
     const nowMs = Date.now();
     // 期限切れの繰上げ提示を整理(既存の申込と同じ処理)
     const patches = rebalance(event!.capacity, docs.map(({ id, d }) => toRow(id, d)), new Date(event!.startAt), now);
-    for (const [id, p] of patches) tx.update(regs(eventId).doc(id), { ...p, updatedAt: nowMs });
+    for (const [id, p] of patches) { tx.update(regs(eventId).doc(id), { ...p, updatedAt: nowMs }); if (p.status === "offered") promoted.push(id); }
     tx.create(regs(eventId).doc(regId), {
       nickname, members, partySize: 1 + members.length, status: "confirmed",
       feeYen: event!.feeYen, // 申込時の料金を維持する
@@ -58,12 +62,13 @@ export async function reserveGuest(eventId: string, nickname: string, key: strin
   });
   const ev = created as EventInput | null;
   if (res.ok && !res.replay && ev) await notifySignupWithin(notifyAdminsOfSignup({ id: eventId, startAt: ev.startAt, sport: ev.sport }, nickname, 1 + members.length, false)); // 再送(同じ申込)では通知しない。通知の失敗は申込に影響しない
+  if (res.ok) await pushWithin(notifyPromoted(eventId, promoted));
   return res;
 }
 
 export type GuestReservation = {
   status: RegStatus; nickname: string; members: string[]; partySize: number; reservationNo: string; feeYen: number; canCancel: boolean; received: boolean; // received: タグかざし受付が済んでいる
-  event: { id: string; title: string; startAt: string; endAt: string; venue: string };
+  createdAt: number; event: { id: string; title: string; startAt: string; endAt: string; venue: string; status: string; notice: ChangeNotice | null };
 };
 
 // トークンで予約を見る。ゲスト予約でない・存在しない・トークン不正は、区別せず null。
@@ -77,8 +82,8 @@ export async function getGuestReservation(eventId: string, token: string): Promi
   const received = (d as { checkedIn?: boolean }).checkedIn === true && !!(d as { tagCheckedAt?: number }).tagCheckedAt;
   return {
     status: d.status, nickname: d.nickname, members: d.members ?? [], partySize: d.partySize ?? 1, reservationNo: d.reservationNo ?? "", feeYen: d.feeYen ?? e.feeYen,
-    received, canCancel: !received && (d.status === "confirmed" || d.status === "offered") && new Date(e.startAt) > new Date(),
-    event: { id: eventId, title: e.title, startAt: e.startAt, endAt: e.endAt, venue: e.venue },
+    createdAt: d.createdAt ?? 0, received, canCancel: e.status !== "cancelled" && !received && (d.status === "confirmed" || d.status === "offered") && new Date(e.startAt) > new Date(),
+    event: { id: eventId, title: e.title, startAt: e.startAt, endAt: e.endAt, venue: e.venue, status: e.status, notice: (ev.data() as { changeNotice?: ChangeNotice }).changeNotice ?? null },
   };
 }
 
@@ -89,7 +94,9 @@ export async function cancelGuestReservation(eventId: string, token: string): Pr
   if (!validId(eventId) || !isGuestTokenShape(token)) return "not_found";
   const ref = regs(eventId).doc(guestRegId(token));
   const now = new Date();
-  return db().runTransaction(async (tx): Promise<GuestCancelResult> => {
+  const promoted: string[] = [];
+  const res = await db().runTransaction(async (tx): Promise<GuestCancelResult> => {
+    promoted.length = 0;
     const evSnap = await tx.get(db().collection("events").doc(eventId));
     const parsed = evSnap.exists ? eventSchema.safeParse(evSnap.data()) : null;
     const mine = await tx.get(ref);
@@ -102,9 +109,11 @@ export async function cancelGuestReservation(eventId: string, token: string): Pr
     const rows = snap.docs.map((d) => toRow(d.id, d.data() as Doc));
     tx.update(ref, { status: "cancelled", offerExpiresAt: null, updatedAt: Date.now(), cancelledAt: FieldValue.serverTimestamp(), cancelledBy: "guest" });
     const after = rows.map((r) => (r.id === ref.id ? { ...r, status: "cancelled" as const } : r));
-    for (const [id, p] of rebalance(parsed.data.capacity, after, new Date(parsed.data.startAt), now)) tx.update(regs(eventId).doc(id), { ...p, updatedAt: Date.now() });
+    for (const [id, p] of rebalanceFor(parsed.data.status, parsed.data.capacity, after, new Date(parsed.data.startAt), now)) { tx.update(regs(eventId).doc(id), { ...p, updatedAt: Date.now() }); if (p.status === "offered") promoted.push(id); }
     return "ok";
   });
+  await pushWithin(notifyPromoted(eventId, promoted));
+  return res;
 }
 
 // 公開ページ用の空き状況(件数は出さず、受付中/満員/締切だけ)。

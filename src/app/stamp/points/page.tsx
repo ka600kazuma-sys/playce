@@ -5,8 +5,9 @@ import { getMyPoints, type MyCoupon } from "@/lib/repo/stamps";
 import { STAMP_SPORTS, STAMP_SPORT_LABEL, CYCLE } from "@/lib/domain/stamps";
 import { couponUsable, lapParity, pointsToNextReward } from "@/lib/domain/stampcard2";
 import { rewardShort, rewardText } from "@/lib/domain/stampticket";
-import { dateText } from "@/lib/format";
+import { dateText, timeText } from "@/lib/format";
 import CouponList from "./CouponList";
+import AutoRefresh from "@/components/AutoRefresh";
 import "../stamp.css";
 import "./points.css";
 
@@ -28,6 +29,7 @@ export default async function PointsPage() {
   const laterOnly = (c: MyCoupon) => couponUsable(c, my.sameDay, now) === "same_day"; // 発行された日には使えない設定のとき
   return (
     <main className="pt-page">
+      <AutoRefresh seconds={30} />
       <div className="pt-top"><h1>ポイント・クーポン</h1><Link href="/stamp" className="pt-link">スタンプカードへ</Link></div>
 
       {STAMP_SPORTS.map((sp) => {
@@ -63,7 +65,7 @@ export default async function PointsPage() {
         <p className="pt-hint">使うときは、支払いのときに、受付の主催者の目の前でクーポンをタップして「使用」を押してください(1回の参加で1枚)。使用すると元に戻せません。発行された日は使えない場合があります。</p>
         {past.length > 0 && (
           <details className="pt-past"><summary>使用済み・取り消し・期限切れ({past.length})</summary>
-            <ul>{past.map((c) => <li key={c.id}>{couponName(c)} ・ {STAMP_SPORT_LABEL[c.sport]} ・ {c.status === "used" ? `使用済み${c.usedAt ? `(${dateText(new Date(c.usedAt).toISOString())})` : ""}` : c.status === "cancelled" ? "取り消し済み" : "期限切れ"}</li>)}</ul>
+            <ul>{past.map((c) => <li key={c.id}>{couponName(c)} ・ {STAMP_SPORT_LABEL[c.sport]} ・ {c.status === "used" ? `使用済み${c.usedAt ? `(${dateText(new Date(c.usedAt).toISOString())} ${timeText(new Date(c.usedAt).toISOString())})` : ""}` : c.status === "cancelled" ? "取り消し済み" : "期限切れ"}</li>)}</ul>
           </details>
         )}
       </section>

@@ -44,6 +44,7 @@ export function entryLabel(source: string, linked = false): string {
     case "qr_walkin": return "当日参加(QR)";
     case "walkin": return "飛び入り(当日)";
     case "admin": return "主催者が追加";
+    case "ops": return "運営画面で追加";
     default: return "事前申込(アプリ)";
   }
 }

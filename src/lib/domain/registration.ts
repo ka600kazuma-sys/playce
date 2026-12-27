@@ -59,6 +59,10 @@ export function rebalance(
   return patches;
 }
 
+// 中止・延期の開催では繰り上げない(通知されないまま回答期限が進むのを防ぐ)。再開後の最初の操作で繰り上がる。
+export const rebalanceFor = (eventStatus: string, capacity: number | null, rows: RegRow[], eventStart: Date, now: Date): Map<string, RegPatch> =>
+  eventStatus === "cancelled" || eventStatus === "postponed" ? new Map() : rebalance(capacity, rows, eventStart, now);
+
 // 新規申込の状態。待ち行列がある場合や満員の場合は、キャンセル待ちにする。
 export function decideInitialStatus(capacity: number | null, rows: RegRow[], partySize: number): "confirmed" | "waitlisted" {
   if (capacity === null) return "confirmed";

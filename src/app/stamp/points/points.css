@@ -47,7 +47,11 @@ button.pt-coupon:focus-visible { outline: 3px solid #2f6fd0; outline-offset: 2px
 .pt-dialog p { margin: 0 0 8px; }
 .pt-dialog .q { font-size: 17px; font-weight: 700; }
 .pt-dialog .s { font-size: 12px; color: #5b6680; }
-.pt-dialog .done { font-family: var(--font-serif); font-size: 22px; font-weight: 700; color: #0b3270; }
+.pt-dialog .done { font-family: var(--font-serif); font-size: 34px; font-weight: 700; color: #0b3270; }
+.pt-dialog .used-at { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.pt-dialog .used-name { font-family: var(--font-serif); font-size: 24px; font-weight: 700; }
+.pt-dialog .pt-show { margin-top: 12px; padding: 10px; border: 2px solid #c8323c; border-radius: 10px; font-size: 15px; font-weight: 700; color: #9b1c27; }
+.pt-dialog [role="status"]:focus { outline: none; } /* 読み上げ・キーボードの起点。枠は出さない */
 .pt-dialog .err { font-size: 14px; color: #b3261e; }
 .pt-actions { display: grid; gap: 8px; margin-top: 16px; }
 .pt-actions button { padding: 12px; border-radius: 12px; font-size: 16px; font-weight: 700; cursor: pointer; }

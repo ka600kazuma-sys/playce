@@ -79,23 +79,24 @@ async function audienceMemberIds(target: PushTarget): Promise<string[] | null> {
 }
 
 // 宛先の決定。開催宛ては、今後の公開開催だけ(それ以外は null)。
-export async function resolveAudience(target: PushTarget, now = Date.now()) {
+export async function resolveAudience(target: PushTarget, now = Date.now(), members?: string[]) {
   let eventTitle: string | null = null;
   if (target.type === "event") {
     const ev = (await listPushTargets(now)).find((e) => e.id === target.eventId);
     if (!ev) return null;
     eventTitle = ev.title;
   }
-  const [rows, only] = await Promise.all([loadSubscriptions(now), audienceMemberIds(target)]);
+  const [rows, all] = await Promise.all([loadSubscriptions(now), audienceMemberIds(target)]);
+  const only = members ? members.filter((m) => !all || all.includes(m)) : all; // 指定があれば、宛先の中の、その人たちだけ
   return { ...resolveRecipients(rows, only), eventTitle };
 }
 
 export type SendResult = { result: "ok"; targetCount: number; successCount: number; failureCount: number } | { result: "invalid" | "no_event" | "duplicate" | "empty" };
 
 // sendId は送信画面ごとに発行する冪等性キー。二度押し・再送で、同じ通知を2回送らない。
-export async function sendPush(input: PushMessage & { sendId: string; target: PushTarget; by: string; url?: string; auto?: string }, now = Date.now()): Promise<SendResult> {
+export async function sendPush(input: PushMessage & { sendId: string; target: PushTarget; by: string; url?: string; auto?: string; only?: string[] }, now = Date.now()): Promise<SendResult> {
   if (!/^[A-Za-z0-9-]{16,64}$/.test(input.sendId) || pushMessageProblem(input)) return { result: "invalid" };
-  const audience = await resolveAudience(input.target, now);
+  const audience = await resolveAudience(input.target, now, input.only);
   if (!audience) return { result: "no_event" };
   const { targets, stale, members, eventTitle } = audience;
   for (const s of stale) await deleteIfUnchanged(s.id, s.updatedAt); // ログアウト・引き継ぎ・削除済みの端末の購読は、ここで片付ける
@@ -104,8 +105,12 @@ export async function sendPush(input: PushMessage & { sendId: string; target: Pu
   const url = input.url && /^\/(?!\/)[A-Za-z0-9/_-]*$/.test(input.url) ? input.url : PUSH_DEFAULT_URL; // 同じサイト内の道筋だけ
   const ref = sends().doc(input.sendId);
   const fresh = await db().runTransaction(async (tx) => {
-    if ((await tx.get(ref)).exists) return false;
-    tx.create(ref, { at: now, by: input.by, title, body, auto: input.auto ?? null, targetType: input.target.type, eventId: input.target.type === "event" ? input.target.eventId : null, eventTitle, memberCount: members, targetCount: targets.length, successCount: 0, failureCount: 0, prunedCount: 0, errorCodes: [], status: "sending" });
+    const old = await tx.get(ref);
+    // 前日リマインドは、1台にも届かなかった記録なら送り直せる。
+    const retry = input.auto === "reminder" && old.data()?.status === "done" && old.data()?.successCount === 0;
+    if (old.exists && !retry) return false;
+    const record = { at: now, by: input.by, title, body, auto: input.auto ?? null, targetType: input.target.type, eventId: input.target.type === "event" ? input.target.eventId : null, eventTitle, memberCount: members, targetCount: targets.length, successCount: 0, failureCount: 0, prunedCount: 0, errorCodes: [], status: "sending" };
+    if (retry) tx.set(ref, record); else tx.create(ref, record); // 新規は create(同時実行でも1件)
     return true;
   });
   if (!fresh) return { result: "duplicate" };

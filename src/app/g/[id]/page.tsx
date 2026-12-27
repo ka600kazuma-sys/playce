@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getMember } from "@/lib/auth/member";
 import { getPublicEvent } from "@/lib/repo/events";
 import { getGuestAvailability } from "@/lib/repo/guest";
 import { SPORT_LABEL } from "@/lib/domain/events";
@@ -16,6 +18,7 @@ export default async function GuestEventPage({ params }: { params: Promise<{ id:
   try { e = await getPublicEvent(id); } catch { return <main className="mx-auto max-w-xl p-4">読み込めませんでした。時間をおいて再度お試しください。</main>; }
   if (!e) notFound();
   const av = await getGuestAvailability(e).catch(() => null);
+  const member = await getMember().catch(() => null);
   const mapHref = (await venueLinks([e.venue]).catch(() => ({} as Record<string, string>)))[e.venue];
   const when = `${dateText(e.startAt)} ${timeText(e.startAt)}〜${timeText(e.endAt)}`;
   const fee = `${e.feeYen.toLocaleString()}円`;
@@ -43,6 +46,12 @@ export default async function GuestEventPage({ params }: { params: Promise<{ id:
       {av === "closed" && e.status === "published" && <p role="alert" className="rounded border p-3 font-semibold">受付を終了しました。予約できません。</p>}
       {av === null && <p role="alert" className="rounded border p-3">空き状況を確認できませんでした。時間をおいて開き直してください。</p>}
       {av === "open" && <GuestReserve info={{ id: e.id, title: e.title, when, venue: e.venue, fee }} />}
+      {!member && e.status === "published" && av !== "closed" && (
+        <p className="text-sm">
+          <Link href={`/login?next=${encodeURIComponent(`/events/${e.id}/apply`)}`} className="font-semibold text-blue underline">会員で申し込む</Link>
+          {av === "full" && "(会員は、キャンセル待ちに登録できます)"} ・ <Link href="/guide" className="text-blue underline">はじめての方へ</Link>
+        </p>
+      )}
     </main>
   );
 }

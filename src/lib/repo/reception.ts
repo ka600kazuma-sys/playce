@@ -1,10 +1,10 @@
 import "server-only";
 import { db } from "@/lib/firebase/admin";
 import type { RegStatus } from "@/lib/domain/registration";
-import { amountDue } from "@/lib/domain/reception";
+import { amountDue, withoutFeeOverrides, type PersonOps } from "@/lib/domain/reception";
 import { classifyCheckIn } from "@/lib/domain/offline";
 import { currentNicknames } from "@/lib/repo/members";
-import { settleVisitStamp } from "@/lib/repo/stamps";
+import { prepareStampRevoke, settleVisitStamp } from "@/lib/repo/stamps";
 import { parseHeardFrom, parseVisit, withCompanionVisit, type CompanionVisit, type HeardFrom, type Visit } from "@/lib/domain/attribution";
 
 // 受付・支払いのあと、スタンプの確定を試みる(順序不問・冪等。失敗しても受付・支払い自体は成功のまま)。
@@ -15,6 +15,7 @@ export type RegView = {
   id: string; nickname: string; members: string[]; partySize: number; status: RegStatus;
   feeYen: number; paidYen: number; checkedIn: boolean; source: string; createdAt: number; reconfirm: boolean; publicHidden: boolean; memberId: string | null;
   reservationNo: string | null; guestLinked: boolean; // ゲストWeb予約の予約番号・アプリ連携済みか
+  ops?: Record<string, PersonOps>; // 運営画面の1人ごとの調整
   tapped: boolean; // タグかざし(/checkin)で受け付けた
   heardFrom: HeardFrom | null; // 申込時の任意回答(null=不明)
   appliedName: string; // 申込に保存された名前(nickname は、会員なら「いま」の名前に置き換わる。集計の照合はこちら)
@@ -28,7 +29,7 @@ type Raw = Partial<RegView> & { nickname: string; members: string[]; partySize: 
 const view = (id: string, d: Raw): RegView => ({
   id, nickname: d.nickname, members: d.members ?? [], partySize: d.partySize, status: d.status, feeYen: d.feeYen,
   paidYen: d.paidYen ?? 0, checkedIn: d.checkedIn ?? false, source: d.source ?? "web", createdAt: d.createdAt ?? 0, reconfirm: d.reconfirm === true, publicHidden: (d as { publicHidden?: boolean }).publicHidden === true,
-  memberId: (d as { memberId?: string }).memberId ?? null,
+  memberId: (d as { memberId?: string }).memberId ?? null, ops: d.ops,
   reservationNo: (d as { reservationNo?: string }).reservationNo ?? null, guestLinked: (d as { link?: { state?: string } }).link?.state === "linked",
   tapped: d.checkedIn === true && (d as { checkInVia?: string }).checkInVia === "tag",
   appliedName: (d as { appliedName?: string }).appliedName ?? d.nickname, heardFrom: parseHeardFrom(d.heardFrom), repVisit: parseVisit(d.repVisit), companionVisits: d.companionVisits ?? [],
@@ -43,7 +44,7 @@ export async function listRegs(eventId: string): Promise<RegView[]> {
 }
 export async function listPayments(eventId: string): Promise<PaymentView[]> {
   if (!validId(eventId)) return [];
-  const snap = await ev(eventId).collection("payments").orderBy("at", "desc").limit(200).get();
+  const snap = await ev(eventId).collection("payments").orderBy("at", "desc").limit(2000).get(); // 会計の売上はこの一覧から集計するため、欠けないように多めに読む
   return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentView, "id">) }));
 }
 
@@ -110,9 +111,17 @@ export async function voidPayment(eventId: string, paymentId: string, reason: st
     if (p.voided) return "ok";
     if (isClosedSnap(closed)) return "closed";
     const snaps = await Promise.all(p.allocations.map((a) => tx.get(ev(eventId).collection("registrations").doc(a.regId))));
+    // 申込ごとの取り消し後の入金額(まとめ払いで同じ申込が複数回出ることがあるので合算する)。
+    const after = new Map<string, { ref: FirebaseFirestore.DocumentReference; data: Raw }>();
     snaps.forEach((s, i) => {
-      if (s.exists) tx.update(s.ref, { paidYen: Math.max(0, ((s.data() as Raw).paidYen ?? 0) - p.allocations[i].amountYen), updatedAt: Date.now() });
+      if (!s.exists) return;
+      const cur = after.get(s.id)?.data ?? (s.data() as Raw);
+      after.set(s.id, { ref: s.ref, data: { ...cur, paidYen: Math.max(0, (cur.paidYen ?? 0) - p.allocations[i].amountYen) } });
     });
+    const revokes: (() => void)[] = []; // 読み取りは、書き込みの前にすべて終える
+    for (const [regId, x] of after) { const w = await prepareStampRevoke(tx, eventId, regId, x.data, by); if (w) revokes.push(w); }
+    for (const x of after.values()) tx.update(x.ref, { paidYen: x.data.paidYen, updatedAt: Date.now() });
+    for (const w of revokes) w();
     tx.update(payRef, { voided: true, voidReason: reason, voidedAt: Date.now(), voidedBy: by });
     audit(tx, eventId, by, "payment_void", { paymentId, reason });
     return "ok";
@@ -128,8 +137,9 @@ export async function setFeeOverride(eventId: string, regId: string, feeYen: num
     if (!s.exists) return "not_found";
     if (isClosedSnap(closed)) return "closed";
     const r = view(s.id, s.data() as Raw);
-    if (feeYen * r.partySize < r.paidYen) return "invalid";
-    tx.update(ref, { feeYen, updatedAt: Date.now() });
+    const ops = withoutFeeOverrides(r.ops);
+    if (amountDue({ ...r, feeYen, ops }) < r.paidYen) return "invalid";
+    tx.update(ref, { ...(ops ? { ops } : {}), feeYen, updatedAt: Date.now() });
     audit(tx, eventId, by, "fee_override", { regId, from: r.feeYen, to: feeYen, reason });
     return "ok";
   });

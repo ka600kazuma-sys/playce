@@ -1,5 +1,5 @@
 // マイページの集計(純粋関数)。参加履歴・累計参加回数は、実際に出席確認された(当日受付済みの)イベントだけを数える。
-export type MyReg = { status: string; attended: boolean; event: { id: string; title: string; startAt: string } };
+export type MyReg = { status: string; attended: boolean; event: { id: string; title: string; startAt: string; status?: string } };
 
 const live = (r: MyReg) => r.status === "confirmed" || r.status === "waitlisted" || r.status === "offered";
 

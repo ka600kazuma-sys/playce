@@ -1,13 +1,13 @@
 // まとめて申込(/g/multi)の対象と、結果の整理。申込そのものは既存のゲスト申込(/api/guest/reserve)がイベントごとに行う。
-// 試作: 対象は固定の5件(既存の /g/{ID} と同じイベントID)。
-
-export const MULTI_EVENT_IDS = [
-  "M8MwTtJ51qQzyz9Thxpr", // 12/22 バドミントン 大和工業アリーナ
-  "8QQRpAN59VynDc69NSgs", // 1/5 バレーボール ひめじスーパーアリーナ
-  "CFHiijljga5C5BAiAcDg", // 1/10 バドミントン・バレーボール 香寺スポーツセンター
-  "fPT1nId16yaY6HUQKGDQ", // 1/25 バレーボール 総合スポーツ会館
-  "UiOB9ieVvvjYLRmMf3Ej", // 1/28 バドミントン 花北体育館
-] as const;
+// 対象は、これから開催される公開中のイベントを自動で選ぶ(中止・延期・下書き・非表示・開始済みは出さない)。近い順。
+// 選べるのは MULTI_MAX 件まで(ゲスト予約はIPごとに10分で10回まで=ratelimit の guestres)。
+// 並べるのは MULTI_LIST_MAX 件まで(空き確認の読み取りを抑える)。満員の回があっても、その先の空きのある回が隠れないように、選ぶ上限より多くする。
+export const MULTI_MAX = 10;
+export const MULTI_LIST_MAX = 30;
+export function pickMultiEvents<T extends { status: string; startAt: string }>(events: readonly T[], now: number): T[] {
+  return events.filter((e) => e.status === "published" && Date.parse(e.startAt) > now)
+    .sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt)).slice(0, MULTI_LIST_MAX);
+}
 
 // 表示だけの上書き(登録データは変えない)。1/10 は登録上のタイトルが「バレーボール」だが、バドミントンも同時開催のため。
 export const MULTI_TITLE_OVERRIDE: Readonly<Record<string, string>> = { CFHiijljga5C5BAiAcDg: "バドミントン・バレーボール" };

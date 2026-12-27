@@ -8,6 +8,7 @@ import { listMemberRegistrations } from "@/lib/repo/registrations";
 import { getPhotoPublic, hasAvatar } from "@/lib/repo/avatars";
 import { summarize } from "@/lib/domain/mypage";
 import { dateText, timeText } from "@/lib/format";
+import { statusLabel } from "@/lib/domain/eventNotice";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "アカウント | PLAYCE", robots: { index: false, follow: false } };
@@ -34,7 +35,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         <h2 className="font-semibold">直近の参加予定</h2>
         {sum.upcomingTop.length === 0 ? <p className="text-sm text-soft">参加予定はありません。</p> : (
           <ul className="space-y-2">{sum.upcomingTop.map((r) => (
-            <li key={r.event.id}><Link href={`/events/${r.event.id}/mine`} className={item}><strong className="font-serif">{r.event.title}</strong><span className="text-sm text-soft">{dateText(r.event.startAt)} {timeText(r.event.startAt)}〜</span></Link></li>
+            <li key={r.event.id}><Link href={`/events/${r.event.id}/mine`} className={item}><strong className="font-serif">{r.event.title}</strong><span className="text-sm text-soft">{dateText(r.event.startAt)} {timeText(r.event.startAt)}〜</span><span className="text-sm">{statusLabel(r.status, r.event.status)}</span></Link></li>
           ))}</ul>
         )}
         <Link href="/me" className="block text-right text-sm font-semibold text-blue underline">すべて見る{sum.upcoming.length > 3 ? `(${sum.upcoming.length}件)` : ""}</Link>

@@ -1,0 +1,25 @@
+# テスト・型チェック・build を、push と pull request のたびに実行する。本番への反映の仕組みは変えない。
+# 注意: これは検査の結果を表示するだけで、反映は止まらない。止めるには、GitHub のブランチ保護で「ci / verify」を必須にする。
+# 秘密情報は使わない(Firestore への接続が要るテスト tests/firestore/ は、ここでは実行しない)。
+name: ci
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.22.1", cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
