@@ -1,4 +1,5 @@
 "use client";
+import { trackSignupSuccess } from "@/lib/analytics/client";
 import { useRef, useState } from "react";
 import { HeardFromField } from "@/components/HeardFromField";
 import { ApplyButton, SuccessCheck } from "@/components/ApplyButton";
@@ -38,7 +39,7 @@ export function MultiReserve({ items }: { items: MultiItem[] }) {
       try {
         const res = await fetch("/api/guest/reserve", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "guest" }, body: JSON.stringify(buildReserveBody({ eventId: it.id, nickname: nick, key: keyFor(it.id), companions: comp[it.id] ?? [], heardFrom, website })) });
         const j = await res.json().catch(() => null) as { ok?: boolean; code?: string; message?: string; reservationNo?: string; path?: string; replay?: boolean } | null;
-        if (res.ok && j?.ok === true && typeof j.path === "string" && typeof j.reservationNo === "string") out = { ok: true, reservationNo: j.reservationNo, path: j.path, replay: j.replay === true };
+        if (res.ok && j?.ok === true && typeof j.path === "string" && typeof j.reservationNo === "string") { out = { ok: true, reservationNo: j.reservationNo, path: j.path, replay: j.replay === true }; trackSignupSuccess({ eventId: it.id, method: "guest", dedupeKey: `g:${it.id}:${j.reservationNo}` }); }
         else if (j && j.ok === false && j.code && j.code !== "error") { if (j.code === "already_cancelled") dropKey(it.id); out = { ok: false, code: j.code, message: j.message }; }
         else out = { ok: false, code: "unknown" };
       } catch { out = { ok: false, code: "unknown" }; }

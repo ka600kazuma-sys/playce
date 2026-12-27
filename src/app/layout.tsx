@@ -6,6 +6,7 @@ import { getMemberForRender } from "@/lib/auth/member";
 import { grantedAdmin } from "@/lib/repo/adminSessions";
 import { hashSecret } from "@/lib/domain/registration";
 import { SiteShell } from "@/components/SiteShell";
+import { Analytics } from "@/components/Analytics";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -38,7 +39,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       lang="ja"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col"><SiteShell isAdmin={!!admin} canEnter={canEnter} memberNickname={member?.nickname ?? null} pushOwner={member ? hashSecret(member.id).slice(0, 16) : null}>{children}</SiteShell></body>
+      <body className="min-h-full flex flex-col"><SiteShell isAdmin={!!admin} canEnter={canEnter} memberNickname={member?.nickname ?? null} pushOwner={member ? hashSecret(member.id).slice(0, 16) : null}>{children}</SiteShell><Analytics /></body>
     </html>
   );
 }

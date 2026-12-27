@@ -194,3 +194,11 @@
 - 検査: npm test 317件成功・tsc 成功・build 成功。`npm audit` は更新の前後で同じ(本番依存 moderate 1件=fast-xml-parser、開発用込み 15件。High/Critical なし)。
 - 補足: 16.5.2 は next build 時に AGENTS.md へ指示ブロックを自動追記する。パッケージ由来の指示のため取り込んでいない。
 - 未確認: このアプリが各勧告の条件に当たるか、本番環境での挙動。
+
+## 2026-12-27 Google アナリティクス4(測定ID G-DTS38KDMDK)の導入(feature/ga4・未公開)
+- 追加: gtag.js(Google提供・読み込み元 www.googletagmanager.com)。npm の依存は増やしていない(Firebase Analytics SDK も使わない)。公式HP(playce-e1455.web.app)と、このアプリの2ドメインでクロスドメイン計測。
+- 確認日: 2026-12-27 / 参照元: 実際に配信される gtag.js(https://www.googletagmanager.com/gtag/js?id=G-DTS38KDMDK)の内容と、headless Chromium での送信内容の実測。**Google の公式ドキュメント・セキュリティ勧告のページは、この作業では参照していない(未確認)**。
+- 実測で分かった、このストリームの現状設定(gtag.js に埋め込まれた値): 拡張計測(履歴イベント・フォーム・スクロール・外部リンク・ダウンロード・動画)が全てオン。ユーザー提供データの自動検出(メール・電話・住所)がオン。Google シグナルは無効。キーイベントの登録は purchase のみ。
+- 自アプリへの影響と対応: gtag.js は読み込み直後に、整形前のURL(クエリ・トークン付き)で page_view を自動送信する(send_page_view:false でも止まらない)。→ 送信停止フラグ(ga-disable-<ID>)を常に true にし、自前の送信関数の中だけ外す設計にして、自動送信を全て止めた。送るのは許可リスト内のページ・個人を含まないパラメータだけ(src/lib/analytics/ga.ts)。
+- 検査: tests/ga4.test.mjs(単体7件)、実ブラウザ検証(~/PLAYCE_ga4/tests/e2e.mjs)。依存の脆弱性検査(security-check.sh)は、今回の変更と無関係の既存依存(fast-xml-parser Medium、minimatch(dev) Medium/Low。High/Critical なし)を検出して「失敗」判定。
+- 未確認: Google の公式情報の確認、GA4管理画面の設定(クロスドメイン・キーイベント・拡張計測)、実機でのリンク引き継ぎ(_gl)。

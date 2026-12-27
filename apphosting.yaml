@@ -36,6 +36,10 @@ env:
   - variable: NEXT_PUBLIC_FIREBASE_VAPID_KEY
     value: BA-8CNSSQb5bhlgnQn-A2V7jFh2HdzZb1hnivbdu5to8JmiJXsLzdhmEI4I6b0ItnOV66QdIicuGla-lJ4AuOyw
     availability: [BUILD, RUNTIME]
+  # Google アナリティクス4の測定ID(公開してよい値。ブラウザに配信される)。gtag 直貼りに一本化(Firebase Analytics SDK は使わない)。未設定なら計測は一切動かない。公開前に承認を得ること。
+  - variable: NEXT_PUBLIC_GA_MEASUREMENT_ID
+    value: G-DTS38KDMDK
+    availability: [BUILD, RUNTIME]
   # X-Forwarded-For のうち信頼するプロキシ段数。App Hosting(Cloud Run)での値は未確認のため、公開前に実測して確定する。
   - variable: TRUSTED_PROXY_HOPS
     value: "1"

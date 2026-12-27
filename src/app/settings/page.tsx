@@ -23,6 +23,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       {sp.done === "password" && <p className="rounded border border-line p-3 text-sm">パスワードを設定しました。Safariなど別の画面では、ニックネームとこのパスワードでログインできます。</p>}
       {sp.err && <p role="alert" className="rounded border border-red-400 p-3 text-sm">{sp.err}</p>}
       <Link href="/stamp/settings" className="grid gap-0.5 rounded-2xl border border-line p-3"><strong className="font-serif">スタンプカード設定</strong><span className="text-sm text-soft">競技ごとのON/OFFと特典表</span></Link>
+      <Link href="/privacy" className="grid gap-0.5 rounded-2xl border border-line p-3"><strong className="font-serif">プライバシー・アクセス解析</strong><span className="text-sm text-soft">計測の内容と、停止のしかた</span></Link>
       <div id="push"><PushToggle owner={hashSecret(m.id).slice(0, 16)} /></div>
       <form id="password" action={setPasswordAction} className="space-y-3 rounded-2xl border border-line p-4">
         <h2 className="font-semibold">パスワード{hasPassword ? "を変更" : "を設定"}</h2>

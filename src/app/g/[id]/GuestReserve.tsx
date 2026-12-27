@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { HeardFromField } from "@/components/HeardFromField";
 import { ApplyButton, SuccessCheck } from "@/components/ApplyButton";
+import { trackSignupSuccess } from "@/lib/analytics/client";
 
 type Info = { id: string; title: string; when: string; venue: string; fee: string };
 type Done = { reservationNo: string; link: string; nickname: string; members: string[] };
@@ -38,6 +39,7 @@ export function GuestReserve({ info }: { info: Info }) {
       const res = await fetch("/api/guest/reserve", { method: "POST", headers: { "Content-Type": "application/json", "X-Requested-With": "guest" }, body: JSON.stringify({ eventId: info.id, nickname: nick, key: keyFor(info.id), members, website, heardFrom }) });
       const j = await res.json().catch(() => null) as { ok?: boolean; code?: string; message?: string; reservationNo?: string; path?: string } | null;
       if (res.ok && j?.ok === true && typeof j.path === "string" && typeof j.reservationNo === "string") {
+        trackSignupSuccess({ eventId: info.id, method: "guest", dedupeKey: `g:${info.id}:${j.reservationNo}` }); // 登録できたときだけ。同じ予約番号は1回だけ(通信が途切れて再送した場合も、登録は1件)
         setDone({ reservationNo: j.reservationNo, link: `${location.origin}${j.path}`, nickname: nick.trim(), members }); // 成功がはっきりしたときだけ完了画面へ
       } else if (j && j.ok === false && j.code && j.code !== "error") {
         if (j.code === "already_cancelled") { try { sessionStorage.removeItem(`guestkey:${info.id}`); } catch { /* 次回は新しいキーが作られる */ } } // 次の送信で新しい冪等キーにする(再予約できるように)
@@ -86,7 +88,7 @@ export function GuestReserve({ info }: { info: Info }) {
       {err && <p key={err} role="alert" className="apply-shake rounded border border-red-400 p-3 text-sm" data-testid="guest-err">{err}</p>}
       <label className="block text-sm font-semibold" htmlFor="guest-nick">ニックネーム</label>
       <input id="guest-nick" value={nick} onChange={(e) => setNick(e.target.value)} maxLength={30} required autoComplete="off" className="w-full rounded border p-3" placeholder="例: たろう" />
-      <p className="text-xs text-gray-600">メールアドレス・電話番号・パスワード・アプリは不要です。代表者と同行者のニックネームは、イベントの参加者一覧に「Web」の表示つきで載ります(同行者は「代表者さんの同行者」として、ログイン中のメンバーに表示されます)。本名は使わないでください。</p>
+      <p className="text-xs text-gray-600">メールアドレス・電話番号・パスワード・アプリは不要です。代表者と同行者のニックネームは、イベントの参加者一覧に「Web」の表示つきで載ります(同行者は「代表者さんの同行者」として、ログイン中のメンバーに表示されます)。本名は使わないでください。利用状況の把握のため、アクセス解析を使っています(入力内容は送りません)。<a href="/privacy" className="underline">詳しく・停止方法</a></p>
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold">同行者のニックネーム（任意・最大{MAX_COMPANIONS}人）</legend>
         <p className="text-xs text-gray-600">同行者の名前は、ログイン中のメンバーに表示されます。本名は避け、ご本人に伝えてから入力してください。人数分の席が空いていない場合は、全員まとめて予約できません。</p>

@@ -228,3 +228,11 @@ PLAYCEが主催するバドミントン・バレーボールなどのスポー�
 - 受付画面で1人ずつ「初参加/参加済み/欠席」(任意。`repVisit`・`companionVisits`)。欠席は集計だけに使い、受付・会計・スタンプに影響しない。
 - 集計は `src/lib/domain/attribution.ts`(受付画面の上部)。同じ人の判定はニックネームを含むため完全ではない。公開・参加者向けの応答に出さない。
 - `/next`: 競技別の次回開催(SNSプロフィール用)。テスト: `tests/attribution.test.mjs`。
+
+## 2026-12-27 追加: Google アナリティクス4(feature/ga4・未公開。ユーザー指示。測定ID G-DTS38KDMDK)
+- gtag 直貼りに一本化(Firebase Analytics SDK は使わない)。`NEXT_PUBLIC_GA_MEASUREMENT_ID`(`apphosting.yaml`)が未設定なら、計測は一切動かない。コード: `src/lib/analytics/`(ga.ts=許可リスト・整形、client.ts=送信)、`src/components/Analytics.tsx`・`SignupSuccessBeacon.tsx`・`AnalyticsOptOut.tsx`、説明ページ `/privacy`。
+- 送るのは許可リスト内のページ(`/` `/events/[id]` `/events/[id]/apply` `/g/[id]` `/g/multi` `/login` `/signup` `/privacy`)だけ。会員専用・管理・トークン入りURL(`/events/[id]/r/…` `/g/[id]/m/…` `/contact/t/…` `/stamp/t|q/…` `/r/…`)では何も送らず、gtag.js も読み込まない。page_location は パス+utm_* だけ、page_referrer は外部サイトのオリジンだけ。パラメータは playce_event_id・sport・method・link_location・registration_status のみ。
+- **gtag.js は、整形前のURLで page_view を自動送信する(send_page_view:false でも止まらない)ため、送信停止フラグ `ga-disable-<ID>` を常に true にし、`deliver()` の中だけ外す設計**。この仕組みを変えるときは、実際の gtag.js で、整形前のURLが送られないことを再確認する(`~/PLAYCE_ga4/tests/e2e.mjs`)。
+- イベント: page_view / view_event_detail / click_signup / begin_signup / signup_success。申込成功は、会員=`/events/[id]/mine?new=1`(登録から2分以内の本人の申込のときだけ)、ゲスト=予約APIの成功応答。
+- 本番反映(デプロイ)と GA4 管理画面の設定(クロスドメイン・キーイベント・拡張計測の見直し)は、ユーザーの承認後。手順は `~/PLAYCE_ga4/REPORT.md`。
+
