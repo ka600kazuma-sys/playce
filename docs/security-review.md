@@ -219,3 +219,10 @@
 - 通知: 本文は開催の日時・競技・会場だけ(氏名・金額は入れない)。通知をONにした申込者の端末にだけ送る。
 - CI: 追加した ci.yml は読み取り権限のみで、秘密情報を使わない。
 - 未確認: 実Firestore、実通知、実機、GitHub Actions の実行。
+
+## 2026-12-28 GA4クロスドメイン(_gl)修正の公開前確認(feature/ga4)
+
+- 確認日: 2026-12-28 / 参照元: https://api.github.com/repos/vercel/next.js/security-advisories (先頭10件。最新は2026-12-15公開分で、修正版16.5.2を導入済み。それ以降の新規勧告なし)
+- 対象: next 16.5.2 / gtag.js(www.googletagmanager.com)の初期設定時のみ送信停止フラグを解除する方式(公式HPと同一)。URL・参照元・タイトルは整形済み値で固定し、開催IDはサーバーが公開開催と確認して描画した data-ga-event と一致する場合だけ送信する。停止設定・DNT・GPC・対象外パスではタグを読み込まない。
+- 依存: overrides で minimatch 11.0.7→11.0.10、fast-xml-parser 5.12.0→5.12.1 に更新し、既存の Medium 3・Low 1 を解消。`npm run security:check` は問題なし(npm audit high以上なし、osv-scanner OK、gitleaks OK)。npm test 404件・typecheck・build 成功。
+- 未確認: 実機(iPhone/Android)・Safariでの _gl 受け取り、GA4実受信と管理画面設定、アプリ→HP方向の引き継ぎ。React・Firebase の勧告は今回未確認。

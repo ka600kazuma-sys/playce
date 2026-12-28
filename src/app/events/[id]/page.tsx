@@ -39,7 +39,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
     }
   }
   return (
-    <main data-ga-sport={e.sport} className="mx-auto max-w-2xl space-y-3 p-4">
+    <main data-ga-event={e.id} data-ga-sport={e.sport} className="mx-auto max-w-2xl space-y-3 p-4">
       <Link href="/" className="text-sm">← カレンダーに戻る</Link>
       {e.status === "cancelled" && <p role="alert" className="rounded border p-3 font-semibold">このイベントは中止になりました。</p>}
       {e.status === "postponed" && <p role="alert" className="rounded border p-3 font-semibold">このイベントは延期になりました。</p>}

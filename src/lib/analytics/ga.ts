@@ -1,14 +1,20 @@
 // GA4(測定ID G-DTS38KDMDK)用の、純粋な判定・整形関数。ブラウザにも Node のテストにも使える(外部通信なし)。
 // 方針: 個人情報・認証情報・個人を識別できるURL(トークン等)は GA4 へ送らない。
 //  - 計測してよいパスを許可リストで決める(それ以外のページでは、gtag の送信自体を止める)。
-//  - page_location / page_referrer は、パス(許可リスト内)+ utm_* だけに作り直す。クエリ・ハッシュ・トークンは捨てる。
+//  - page_location / page_referrer は、パス(許可リスト内)+ 登録済みの utm 値だけに作り直す。クエリ・ハッシュ・トークンは捨てる。
+//  - page_title は document.title を使わず、パスごとの固定文言。
 
 export const GA_ID_RE = /^G-[A-Z0-9]{6,12}$/;
 // このアプリと公式HPの2つのドメイン(クロスドメイン計測)。
 export const GA_DOMAINS = ["playce-e1455.web.app", "playce--playce-e1455.asia-east1.hosted.app"] as const;
 export const OPTOUT_KEY = "playce_ga_optout";
 
-const UTM = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "utm_id"] as const;
+// UTM は、ここに登録した値だけを送る(完全一致。公式HPの ga.js と同じ値)。未登録の値と utm_term・utm_content・utm_id は捨てる。
+const UTM_ALLOW: Record<string, readonly string[]> = {
+  utm_source: ["instagram", "jimoty", "himemap", "google", "chatgpt", "perplexity", "gemini", "line", "flyer", "qr"],
+  utm_medium: ["social", "referral", "organic", "qr", "print"],
+  utm_campaign: ["playce-2027-01", "playce-2027-02", "playce-2027-03"],
+};
 
 /** page_view を送ってよいページ(会員専用・管理・トークン入りURLは含めない)。 */
 const VIEW_PATHS: RegExp[] = [
@@ -28,14 +34,14 @@ export function safePath(path: string): string | null {
   return isTrackedPath(p) ? p : null;
 }
 
-/** 許可リスト内のパス + utm_* だけの page_location。許可外・解析不能は null。 */
+/** 許可リスト内のパス + 登録済みの utm 値だけの page_location。許可外・解析不能は null。 */
 export function safeLocation(href: string, base: string): string | null {
   let u: URL;
   try { u = new URL(href, base); } catch { return null; }
   const p = safePath(u.pathname);
   if (p === null) return null;
   const out = new URL(p, u.origin);
-  for (const k of UTM) { const v = u.searchParams.get(k); if (v) out.searchParams.set(k, v.slice(0, 100)); }
+  for (const [k, allow] of Object.entries(UTM_ALLOW)) { const v = u.searchParams.get(k); if (v && allow.includes(v)) out.searchParams.set(k, v); }
   return out.toString();
 }
 
@@ -44,6 +50,28 @@ export function safeReferrer(ref: string, current: string, prevSafeLocation?: st
   if (prevSafeLocation) return prevSafeLocation; // アプリ内の移動は、前の(整形済みの)ページ
   if (!ref) return undefined;
   try { const r = new URL(ref); if (r.protocol !== "https:" && r.protocol !== "http:") return undefined; if (r.origin === new URL(current).origin) return undefined; return r.origin + "/"; } catch { return undefined; }
+}
+
+const TITLES: [RegExp, string][] = [
+  [/^\/$/, "PLAYCE イベントカレンダー"],
+  [/^\/login$/, "ログイン | PLAYCE"],
+  [/^\/signup$/, "ニックネーム登録 | PLAYCE"],
+  [/^\/privacy$/, "プライバシー・アクセス解析 | PLAYCE"],
+  [/^\/guide$/, "はじめての方へ | PLAYCE"],
+  [/^\/next(\/[a-z]{1,20})?$/, "次回の開催 | PLAYCE"],
+  [/^\/(events\/[A-Za-z0-9_-]{1,64}(\/apply)?|g\/[A-Za-z0-9_-]{1,64})$/, "開催の詳細・参加申込 | PLAYCE"],
+];
+/** 送信する page_title(固定文言)。開催名・ニックネームが入りうる document.title は使わない。 */
+export const safeTitle = (pathname: string): string => TITLES.find(([r]) => r.test(trimSlash(pathname)))?.[1] ?? "PLAYCE";
+
+/** 申込確認画面(/events/ID/mine)の申込成功イベント用。page_location は同じ origin の公開ページ /events/ID に固定し、本人用画面のURLは送らない。 */
+export function successLocation(href: string, base: string): string | null {
+  let u: URL;
+  try { u = new URL(href, base); } catch { return null; }
+  const m = /^(\/events\/[A-Za-z0-9_-]{1,64})\/mine$/.exec(trimSlash(u.pathname));
+  if (!m) return null;
+  u.pathname = m[1];
+  return safeLocation(u.toString(), u.origin);
 }
 
 export function eventIdOf(path: string): string | undefined {

@@ -24,7 +24,7 @@ export default async function GuestEventPage({ params }: { params: Promise<{ id:
   const fee = `${e.feeYen.toLocaleString()}円`;
   const label = e.status === "cancelled" ? "中止" : e.status === "postponed" ? "延期" : av === "open" ? "受付中" : av === "full" ? "満員" : av === "closed" ? "受付終了" : "確認できません";
   return (
-    <main data-ga-sport={e.sport} className="mx-auto max-w-xl space-y-4 p-4">
+    <main data-ga-event={e.id} data-ga-sport={e.sport} className="mx-auto max-w-xl space-y-4 p-4">
       <h1 className="text-xl font-bold">{e.title}</h1>
       <p className="inline-block rounded border px-3 py-1 text-sm font-semibold" data-testid="guest-status">{label}</p>
       <dl className="space-y-1 text-sm">

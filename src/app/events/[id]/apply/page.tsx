@@ -26,7 +26,7 @@ export default async function ApplyPage({ params, searchParams }: {
   const formToken = newFormToken();
   const open = e.status === "published" && new Date(e.startAt) > new Date();
   return (
-    <main className="mx-auto max-w-2xl space-y-4 p-4">
+    <main data-ga-event={e.id} className="mx-auto max-w-2xl space-y-4 p-4">
       <Link href={`/events/${id}`} className="text-sm">← イベント詳細に戻る</Link>
       <h1 className="text-xl font-bold">参加申込: {e.title}</h1>
       {!open ? <p role="alert" className="rounded border p-3">このイベントは現在、受付していません。</p> : (
